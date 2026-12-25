@@ -1,336 +1,372 @@
 ﻿"use client";
 
-import Link from "next/link";
-import Image from "next/image";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { motion } from "framer-motion";
-import {
-  User,
-  Mail,
-  Lock,
-  Eye,
-  EyeOff,
-  Image as ImageIcon,
-  Store,
-  ShieldCheck,
-} from "lucide-react";
-import { toast } from "sonner";
-
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { useEffect, useState, Suspense } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import { Search, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import { ProductCard } from "@/components/products/product-card";
+import { ProductGridSkeleton } from "@/components/shared/loading";
+import { EmptyState } from "@/components/shared/empty-state";
+import { catalogService } from "@/services/catalog.service";
+import type { Category, Product, Store } from "@/types";
 
-import { registerSchema, type RegisterValues } from "@/schemas/auth";
+function ShopPageInner() {
+  const sp = useSearchParams();
+  const router = useRouter();
 
-import { useAuth } from "@/providers/auth-provider";
-import { getErrorMessage } from "@/lib/utils";
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [stores, setStores] = useState<Store[]>([]);
+  const [loading, setLoading] = useState(true);
 
-export default function RegisterPage() {
-  const { register: registerUser } = useAuth();
+  const [meta, setMeta] = useState<{
+    total?: number;
+    page?: number;
+    totalPage?: number;
+  }>({});
 
-  const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+  const [search, setSearch] = useState(sp.get("search") || "");
+  const [category, setCategory] = useState(sp.get("category") || "");
+  const [store, setStore] = useState(sp.get("store") || "");
+  const [minPrice, setMinPrice] = useState(sp.get("minPrice") || "");
+  const [maxPrice, setMaxPrice] = useState(sp.get("maxPrice") || "");
+  const [inStock, setInStock] = useState(sp.get("inStock") || "");
+  const [sort, setSort] = useState(sp.get("sort") || "newest");
+  const [page, setPage] = useState(Number(sp.get("page") || 1));
 
-  const {
-    register,
-    handleSubmit,
-    watch,
-    formState: { errors },
-  } = useForm<RegisterValues>({
-    resolver: zodResolver(registerSchema),
-    defaultValues: {
-      role: "customer",
-    },
-  });
+  useEffect(() => {
+    setCategory(sp.get("category") || "");
+    setSearch(sp.get("search") || "");
+  }, [sp]);
 
-  const selectedRole = watch("role");
-
-  const onSubmit = async (values: RegisterValues) => {
+  const load = async (overrides?: {
+    search?: string;
+    category?: string;
+    store?: string;
+    minPrice?: string;
+    maxPrice?: string;
+    inStock?: string;
+    page?: number;
+  }) => {
     setLoading(true);
 
+    const qSearch = overrides?.search ?? search;
+    const qCategory = overrides?.category ?? category;
+    const qStore = overrides?.store ?? store;
+    const qMinPrice = overrides?.minPrice ?? minPrice;
+    const qMaxPrice = overrides?.maxPrice ?? maxPrice;
+    const qInStock = overrides?.inStock ?? inStock;
+    const qPage = overrides?.page ?? page;
+
     try {
-      await registerUser({
-        name: values.name,
-        email: values.email,
-        password: values.password,
-        role: values.role,
-        avatar: values.photoUrl || undefined,
-      });
-    } catch (e) {
-      toast.error(getErrorMessage(e, "Registration failed"));
+      const [pRes, cRes, sRes] = await Promise.all([
+        catalogService.products({
+          search: qSearch || undefined,
+          category: qCategory || undefined,
+          store: qStore || undefined,
+          minPrice: qMinPrice || undefined,
+          maxPrice: qMaxPrice || undefined,
+          inStock: qInStock || undefined,
+          page: qPage,
+          limit: 18,
+        }),
+        catalogService.categories({ limit: 100 }),
+        catalogService.stores({ limit: 100 }),
+      ]);
+
+      let list = pRes.data || [];
+      if (sort === "price_asc") {
+        list = [...list].sort((a, b) => a.price - b.price);
+      } else if (sort === "price_desc") {
+        list = [...list].sort((a, b) => b.price - a.price);
+      }
+
+      setProducts(list);
+      setMeta(
+        pRes.meta || { total: list.length, page: qPage, totalPage: 1 }
+      );
+      setCategories(cRes.data || []);
+      setStores(sRes.data || []);
+    } catch {
+      setProducts([]);
+      setMeta({});
     } finally {
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category, store, inStock, sort, page]);
+
+  const pushUrl = (next: {
+    search?: string;
+    category?: string;
+    store?: string;
+    minPrice?: string;
+    maxPrice?: string;
+    inStock?: string;
+    sort?: string;
+  }) => {
+    const params = new URLSearchParams();
+    if (next.search) params.set("search", next.search);
+    if (next.category) params.set("category", next.category);
+    if (next.store) params.set("store", next.store);
+    if (next.minPrice) params.set("minPrice", next.minPrice);
+    if (next.maxPrice) params.set("maxPrice", next.maxPrice);
+    if (next.inStock) params.set("inStock", next.inStock);
+    if (next.sort && next.sort !== "newest") params.set("sort", next.sort);
+    router.push(`/shop${params.toString() ? `?${params}` : ""}`);
+  };
+
+  const applyFilters = () => {
+    setPage(1);
+    pushUrl({ search, category, store, minPrice, maxPrice, inStock, sort });
+    load({ page: 1 });
+  };
+
+  const handleSelectCategory = (catId: string) => {
+    setCategory(catId);
+    setPage(1);
+    pushUrl({ search, category: catId, store, minPrice, maxPrice, inStock, sort });
+  };
+
+  const clear = () => {
+    setSearch("");
+    setCategory("");
+    setStore("");
+    setMinPrice("");
+    setMaxPrice("");
+    setInStock("");
+    setSort("newest");
+    setPage(1);
+
+    router.push("/shop");
+    load({
+      search: "",
+      category: "",
+      store: "",
+      minPrice: "",
+      maxPrice: "",
+      inStock: "",
+      page: 1,
+    });
+  };
+
+  const totalCount = meta.total ?? products.length;
+
   return (
-    <div className="container-shell grid min-h-[calc(100vh-5rem)] items-center gap-10 py-10 lg:grid-cols-2">
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="order-2 lg:order-1"
-      >
-        <Card className="mx-auto max-w-lg border-border/70 shadow-sm">
-          <CardHeader className="space-y-2">
-            <CardTitle className="font-display text-3xl">
-              Create your account
-            </CardTitle>
-
-            <CardDescription>
-              Join FresHora and start shopping smarter.
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent>
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label
-                  htmlFor="role-customer"
-                  className={`relative flex min-h-[76px] cursor-pointer items-center gap-3 rounded-xl border p-3 transition-all duration-200 ${
-                    selectedRole === "customer"
-                      ? "border-primary bg-primary/5 ring-1 ring-primary"
-                      : "border-border bg-white hover:border-primary/50"
-                  }`}
-                >
-                  <input
-                    id="role-customer"
-                    type="radio"
-                    value="customer"
-                    className="h-4 w-4 accent-primary"
-                    {...register("role")}
-                  />
-                  <User
-                    className={`h-6 w-6 shrink-0 ${
-                      selectedRole === "customer"
-                        ? "text-primary"
-                        : "text-muted-foreground"
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold">Customer</p>
-                    <p className="text-xs text-muted-foreground">
-                      Order groceries
-                    </p>
-                  </div>
-                </label>
-
-                <label
-                  htmlFor="role-store-manager"
-                  className={`relative flex min-h-[76px] cursor-pointer items-center gap-3 rounded-xl border p-3 transition-all duration-200 ${
-                    selectedRole === "store_manager"
-                      ? "border-primary bg-primary/5 ring-1 ring-primary"
-                      : "border-border bg-white hover:border-primary/50"
-                  }`}
-                >
-                  <input
-                    id="role-store-manager"
-                    type="radio"
-                    value="store_manager"
-                    className="h-4 w-4 accent-primary"
-                    {...register("role")}
-                  />
-                  <Store
-                    className={`h-6 w-6 shrink-0 ${
-                      selectedRole === "store_manager"
-                        ? "text-primary"
-                        : "text-muted-foreground"
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold">Store Manager</p>
-                    <p className="text-xs text-muted-foreground">
-                      Manage store
-                    </p>
-                  </div>
-                </label>
-
-                <Link
-                  href="/login"
-                  className="flex min-h-[76px] items-center gap-3 rounded-xl border border-border bg-white p-3 transition-all duration-200 hover:border-primary/50 hover:bg-primary/5"
-                >
-                  <ShieldCheck className="h-6 w-6 shrink-0 text-primary" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold">Admin</p>
-                    <p className="text-xs text-muted-foreground">
-                      Site management
-                    </p>
-                  </div>
-                </Link>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="name">Full name</Label>
-                <div className="relative">
-                  <User className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="name"
-                    placeholder="Your name"
-                    className="pl-10"
-                    {...register("name")}
-                  />
-                </div>
-                {errors.name && (
-                  <p className="text-xs text-red-600">{errors.name.message}</p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="you@example.com"
-                    className="pl-10"
-                    {...register("email")}
-                  />
-                </div>
-                {errors.email && (
-                  <p className="text-xs text-red-600">{errors.email.message}</p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="photoUrl">Photo URL (optional)</Label>
-                <div className="relative">
-                  <ImageIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="photoUrl"
-                    placeholder="https://..."
-                    className="pl-10"
-                    {...register("photoUrl")}
-                  />
-                </div>
-                {errors.photoUrl && (
-                  <p className="text-xs text-red-600">
-                    {errors.photoUrl.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-3">
-                <Label>Account Role *</Label>
-
-                {errors.role && (
-                  <p className="text-xs text-red-600">{errors.role.message}</p>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Create a password"
-                    className="pl-10 pr-11"
-                    {...register("password")}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
-                    aria-label={
-                      showPassword ? "Hide password" : "Show password"
-                    }
-                    aria-pressed={showPassword}
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-5 w-5" />
-                    ) : (
-                      <Eye className="h-5 w-5" />
-                    )}
-                  </button>
-                </div>
-
-                <p className="text-xs text-muted-foreground">
-                  Min 6 chars, with uppercase and lowercase letters.
-                </p>
-
-                {errors.password && (
-                  <p className="text-xs text-red-600">
-                    {errors.password.message}
-                  </p>
-                )}
-              </div>
-
-              <Button
-                type="submit"
-                className="w-full"
-                size="lg"
-                disabled={loading}
-              >
-                {loading ? "Creating account..." : "Create account"}
-              </Button>
-            </form>
-
-            <p className="mt-6 text-center text-sm text-muted-foreground">
-              Already have an account?{" "}
-              <Link
-                href="/login"
-                className="font-semibold text-primary hover:underline"
-              >
-                Login
-              </Link>
-            </p>
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="order-1 lg:order-2"
-      >
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-primary">
-          Join FresHora
-        </p>
-
-        <h1 className="mt-3 font-display text-5xl font-bold leading-tight text-foreground">
-          Your neighborhood market, now smarter.
-        </h1>
-
-        <p className="mt-5 max-w-lg text-lg leading-8 text-muted-foreground">
-          Create a customer account to shop fresh groceries, or register as a
-          store manager to sell and manage your products.
-        </p>
-
-        <div className="mt-8 grid grid-cols-2 gap-4">
-          <div className="relative h-52 overflow-hidden rounded-2xl border">
-            <Image
-              src="https://images.unsplash.com/photo-1608686207856-001b95cf60ca?q=80&w=800&auto=format&fit=crop"
-              alt="Groceries"
-              fill
-              sizes="(max-width: 768px) 50vw, 25vw"
-              className="object-cover"
-            />
-          </div>
-
-          <div className="relative h-52 overflow-hidden rounded-2xl border">
-            <Image
-              src="https://images.unsplash.com/photo-1543168256-418811576931?q=80&w=800&auto=format&fit=crop"
-              alt="Market"
-              fill
-              sizes="(max-width: 768px) 50vw, 25vw"
-              className="object-cover"
-            />
-          </div>
+    <div className="container-shell py-10">
+      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">
+            The Full Menu
+          </p>
+          <h1 className="mt-2 font-display text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+            Find your fresh groceries
+          </h1>
+          <p className="mt-2 text-muted-foreground">
+            Browse quality products from trusted stores and filter by
+            availability or category.
+          </p>
         </div>
-      </motion.div>
+
+        <div className="inline-flex h-fit items-center rounded-full border border-border bg-white px-4 py-1.5 text-sm font-semibold text-foreground shadow-xs">
+          {totalCount} {totalCount === 1 ? "item" : "items"}
+        </div>
+      </div>
+
+      <div className="mb-8 space-y-3 rounded-2xl border border-border/80 bg-white p-4 shadow-xs">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_0.9fr_0.75fr_0.75fr_1fr_auto]">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && applyFilters()}
+              placeholder="Search name or keywords..."
+              className="h-10 rounded-xl pl-9"
+            />
+          </div>
+
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Category"
+          >
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={store}
+            onChange={(e) => {
+              setStore(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Store"
+          >
+            <option value="">All stores</option>
+            {stores.map((s) => (
+              <option key={s._id} value={s._id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={inStock}
+            onChange={(e) => {
+              setInStock(e.target.value);
+              setPage(1);
+            }}
+            className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Availability"
+          >
+            <option value="">All availability</option>
+            <option value="true">In stock</option>
+            <option value="false">Out of stock</option>
+          </select>
+
+          <Input
+            type="number"
+            value={minPrice}
+            onChange={(e) => setMinPrice(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && applyFilters()}
+            placeholder="Min price"
+            className="h-10 rounded-xl"
+          />
+
+          <Input
+            type="number"
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && applyFilters()}
+            placeholder="Max price"
+            className="h-10 rounded-xl"
+          />
+
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Sort by"
+          >
+            <option value="newest">Newest first</option>
+            <option value="price_asc">Price: low to high</option>
+            <option value="price_desc">Price: high to low</option>
+          </select>
+
+          <Button onClick={applyFilters} className="h-10 rounded-xl px-5">
+            Apply
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+          <button
+            type="button"
+            onClick={clear}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Reset
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-border" />
+
+          <button
+            type="button"
+            onClick={() => handleSelectCategory("")}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+              category === ""
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "border border-border bg-background text-foreground hover:bg-accent"
+            }`}
+          >
+            All
+          </button>
+
+          {categories.map((c) => {
+            const active = category === c._id;
+            return (
+              <button
+                key={c._id}
+                type="button"
+                onClick={() => handleSelectCategory(c._id)}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "border border-border bg-background text-foreground hover:bg-accent"
+                }`}
+              >
+                {c.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {loading ? (
+        <ProductGridSkeleton count={18} />
+      ) : products.length ? (
+        <>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {products.map((p) => (
+              <ProductCard key={p._id} product={p} />
+            ))}
+          </div>
+
+          <div className="mt-8 flex items-center justify-center gap-3">
+            <Button
+              variant="outline"
+              disabled={(meta.page || page) <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {meta.page || page} of {meta.totalPage || 1}
+            </span>
+            <Button
+              variant="outline"
+              disabled={(meta.page || page) >= (meta.totalPage || 1)}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          title="No products found"
+          description="Try adjusting your search or filters to find what you're looking for."
+          action={<Button onClick={clear}>Clear filters</Button>}
+        />
+      )}
     </div>
+  );
+}
+
+export default function ShopPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-7xl px-4 py-10 text-sm text-slate-500">
+          Loading shop...
+        </div>
+      }
+    >
+      <ShopPageInner />
+    </Suspense>
   );
 }

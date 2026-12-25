@@ -9,5 +9,6 @@ export const STORAGE_KEYS = {
   accessToken: 'freshora_access_token',
   refreshToken: 'freshora_refresh_token',
   cart: 'freshora_cart',
+  checkoutDraft: 'freshora_checkout_draft',
   redirect: 'freshora_redirect',
 } as const;

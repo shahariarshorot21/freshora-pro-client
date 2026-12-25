@@ -1,19 +1,17 @@
-﻿
-"use client";
+﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Search, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { ProductCard } from "@/components/products/product-card";
 import { ProductGridSkeleton } from "@/components/shared/loading";
 import { EmptyState } from "@/components/shared/empty-state";
 import { catalogService } from "@/services/catalog.service";
 import type { Category, Product, Store } from "@/types";
 
-export default function ShopPage() {
+function ShopPageInner() {
   const sp = useSearchParams();
   const router = useRouter();
 
@@ -56,13 +54,14 @@ export default function ShopPage() {
           page,
           limit: 18,
         }),
-
         catalogService.categories({ limit: 100 }),
         catalogService.stores({ limit: 100 }),
       ]);
 
       setProducts(pRes.data || []);
-      setMeta(pRes.meta || {});
+      setMeta(
+        pRes.meta || { total: (pRes.data || []).length, page, totalPage: 1 }
+      );
       setCategories(cRes.data || []);
       setStores(sRes.data || []);
     } catch {
@@ -82,7 +81,6 @@ export default function ShopPage() {
     setPage(1);
 
     const params = new URLSearchParams();
-
     if (search) params.set("search", search);
     if (category) params.set("category", category);
     if (store) params.set("store", store);
@@ -91,7 +89,6 @@ export default function ShopPage() {
     if (inStock) params.set("inStock", inStock);
 
     router.push(`/shop${params.toString() ? `?${params}` : ""}`);
-
     load();
   };
 
@@ -105,7 +102,6 @@ export default function ShopPage() {
     setPage(1);
 
     router.push("/shop");
-
     setTimeout(() => {
       load();
     }, 0);
@@ -113,189 +109,201 @@ export default function ShopPage() {
 
   return (
     <div className="container-shell py-10">
-      <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      {/* Header Row */}
+      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-primary">
             FresHora Shop
           </p>
-
           <h1 className="mt-2 font-display text-4xl font-bold text-foreground">
             Shop fresh groceries
           </h1>
-
           <p className="mt-2 text-muted-foreground">
             Browse quality products from trusted stores and add your favorites
             to cart.
           </p>
         </div>
 
-        <div className="flex w-full max-w-md gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <div className="inline-flex h-fit items-center rounded-full border border-border bg-white px-4 py-1.5 text-sm font-semibold text-foreground shadow-sm">
+          {meta.total ?? products.length} products
+        </div>
+      </div>
 
+      {/* Horizontal Filter Bar + Category Pills */}
+      <div className="mb-8 space-y-3 rounded-2xl border border-border/70 bg-white p-4 shadow-sm">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_0.9fr_0.75fr_0.75fr_auto]">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && applyFilters()}
               placeholder="Search products..."
-              className="pl-10"
+              className="h-10 rounded-xl pl-10"
             />
           </div>
 
-          <Button onClick={applyFilters}>Search</Button>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Category"
+          >
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={store}
+            onChange={(e) => setStore(e.target.value)}
+            className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Store"
+          >
+            <option value="">All stores</option>
+            {stores.map((s) => (
+              <option key={s._id} value={s._id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={inStock}
+            onChange={(e) => setInStock(e.target.value)}
+            className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Availability"
+          >
+            <option value="">All products</option>
+            <option value="true">In stock</option>
+            <option value="false">Out of stock</option>
+          </select>
+
+          <Input
+            type="number"
+            value={minPrice}
+            onChange={(e) => setMinPrice(e.target.value)}
+            placeholder="Min price"
+            className="h-10 rounded-xl"
+          />
+
+          <Input
+            type="number"
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            placeholder="Max price"
+            className="h-10 rounded-xl"
+          />
+
+          <Button onClick={applyFilters} className="h-10 rounded-xl px-5">
+            Apply
+          </Button>
+        </div>
+
+        {/* Category Pills Row */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+          <button
+            type="button"
+            onClick={clear}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Reset
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-border" />
+
+          <button
+            type="button"
+            onClick={() => setCategory("")}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+              category === ""
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "border border-border bg-background text-foreground hover:bg-accent"
+            }`}
+          >
+            All
+          </button>
+
+          {categories.map((c) => {
+            const active = category === c._id;
+            return (
+              <button
+                key={c._id}
+                type="button"
+                onClick={() => setCategory(c._id)}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "border border-border bg-background text-foreground hover:bg-accent"
+                }`}
+              >
+                {c.name}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <Card className="h-fit border-border/70">
-          <CardContent className="space-y-5 p-5">
-            <div className="flex items-center gap-2 font-semibold">
-              <SlidersHorizontal className="h-4 w-4 text-primary" />
-              Filters
-            </div>
+      {/* Product Count & Grid */}
+      <div className="mb-4 flex items-center justify-between text-sm text-muted-foreground">
+        <span>{meta.total ?? products.length} products found</span>
+        <span>
+          Page {meta.page || page} of {meta.totalPage || 1}
+        </span>
+      </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Category</label>
-
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="h-10 w-full rounded-xl border px-3 text-sm"
-              >
-                <option value="">All categories</option>
-
-                {categories.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Store</label>
-
-              <select
-                value={store}
-                onChange={(e) => setStore(e.target.value)}
-                className="h-10 w-full rounded-xl border px-3 text-sm"
-              >
-                <option value="">All stores</option>
-
-                {stores.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Min price</label>
-
-                <Input
-                  type="number"
-                  value={minPrice}
-                  onChange={(e) => setMinPrice(e.target.value)}
-                  placeholder="0"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Max price</label>
-
-                <Input
-                  type="number"
-                  value={maxPrice}
-                  onChange={(e) => setMaxPrice(e.target.value)}
-                  placeholder="500"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Availability</label>
-
-              <select
-                value={inStock}
-                onChange={(e) => setInStock(e.target.value)}
-                className="h-10 w-full rounded-xl border px-3 text-sm"
-              >
-                <option value="">All products</option>
-                <option value="true">In stock</option>
-                <option value="false">Out of stock</option>
-              </select>
-            </div>
-
-            <div className="flex gap-2">
-              <Button className="flex-1" onClick={applyFilters}>
-                Apply
-              </Button>
-
-              <Button
-                variant="outline"
-                className="flex-1"
-                onClick={clear}
-              >
-                Clear
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <div>
-          <div className="mb-4 flex items-center justify-between text-sm text-muted-foreground">
-            <span>{meta.total ?? products.length} products found</span>
-
-            <span>
-              Page {meta.page || page} of {meta.totalPage || 1}
-            </span>
+      {loading ? (
+        <ProductGridSkeleton count={18} />
+      ) : products.length ? (
+        <>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {products.map((p) => (
+              <ProductCard key={p._id} product={p} />
+            ))}
           </div>
 
-          {loading ? (
-            <ProductGridSkeleton count={18} />
-          ) : products.length ? (
-            <>
-              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                {products.map((p) => (
-                  <ProductCard key={p._id} product={p} />
-                ))}
-              </div>
+          <div className="mt-8 flex items-center justify-center gap-3">
+            <Button
+              variant="outline"
+              disabled={(meta.page || page) <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </Button>
 
-              <div className="mt-8 flex items-center justify-center gap-3">
-                <Button
-                  variant="outline"
-                  disabled={(meta.page || page) <= 1}
-                  onClick={() =>
-                    setPage((p) => Math.max(1, p - 1))
-                  }
-                >
-                  Previous
-                </Button>
-
-                <Button
-                  variant="outline"
-                  disabled={
-                    (meta.page || page) >= (meta.totalPage || 1)
-                  }
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            </>
-          ) : (
-            <EmptyState
-              title="No products found"
-              description="Try adjusting your search or filters to find what you're looking for."
-              action={
-                <Button onClick={clear}>Clear filters</Button>
-              }
-            />
-          )}
-        </div>
-      </div>
+            <Button
+              variant="outline"
+              disabled={(meta.page || page) >= (meta.totalPage || 1)}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          title="No products found"
+          description="Try adjusting your search or filters to find what you're looking for."
+          action={<Button onClick={clear}>Clear filters</Button>}
+        />
+      )}
     </div>
+  );
+}
+
+export default function ShopPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-7xl px-4 py-10 text-sm text-slate-500">
+          Loading shop...
+        </div>
+      }
+    >
+      <ShopPageInner />
+    </Suspense>
   );
 }

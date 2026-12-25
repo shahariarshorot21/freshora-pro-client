@@ -29,9 +29,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body
-        className={`${manrope.variable} ${fraunces.variable} min-h-screen bg-background antialiased`}
+        className={`${manrope.variable} ${fraunces.variable} min-h-screen bg-background text-foreground antialiased`}
       >
         <AppProviders>
           <div className="flex min-h-screen flex-col">
@@ -45,3 +45,4 @@ export default function RootLayout({
     </html>
   );
 }
+

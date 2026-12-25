@@ -8,10 +8,12 @@ export type Role = (typeof ROLES)[keyof typeof ROLES];
 export const ORDER_STATUS = {
   PENDING: 'pending',
   CONFIRMED: 'confirmed',
-  PREPARING: 'preparing',
+  PROCESSING: 'processing',
+  READY_FOR_DELIVERY: 'ready_for_delivery',
   OUT_FOR_DELIVERY: 'out_for_delivery',
   DELIVERED: 'delivered',
   CANCELLED: 'cancelled',
+  PREPARING: 'preparing',
 } as const;
 export type OrderStatus = (typeof ORDER_STATUS)[keyof typeof ORDER_STATUS];
 
