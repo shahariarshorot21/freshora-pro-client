@@ -66,9 +66,14 @@ export default function CustomerOrderDetailsPage() {
               <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <p><span className="font-medium text-slate-800">Order ID:</span> {order.orderNumber || order._id}</p>
                 <p><span className="font-medium text-slate-800">Order date:</span> {formatDate(order.createdAt)}</p>
-                <p><span className="font-medium text-slate-800">Status:</span> <span className="capitalize">{order.status}</span></p>
+                <p><span className="font-medium text-slate-800">Status:</span> <span className="capitalize">{order.status.replace(/_/g, " ")}</span></p>
                 <p><span className="font-medium text-slate-800">Payment status:</span> <span className="capitalize">{order.paymentStatus}</span></p>
-                {order.paymentProvider && <p><span className="font-medium text-slate-800">Payment method:</span> {order.paymentProvider}</p>}
+                {order.paymentProvider && (
+                  <p>
+                    <span className="font-medium text-slate-800">Payment method:</span>{" "}
+                    {order.paymentProvider === "cod" ? "Cash on Delivery" : order.paymentProvider}
+                  </p>
+                )}
                 {order.contactPhone && <p><span className="font-medium text-slate-800">Contact:</span> {order.contactPhone}</p>}
               </div>
 

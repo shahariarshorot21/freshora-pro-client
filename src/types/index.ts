@@ -72,7 +72,7 @@ export interface OrderCustomer {
 export interface Order {
   _id: string; orderNumber?: string; userId: string | User; customer?: OrderCustomer | null;
   items: OrderItem[]; deliveryAddress: Address; contactPhone?: string; note?: string;
-  subtotal: number; deliveryFee: number; discount?: number; total: number; paymentProvider?: "stripe" | "sslcommerz"; paymentStatus: PaymentStatus; status: OrderStatus; createdAt: string;
+  subtotal: number; deliveryFee: number; discount?: number; total: number; paymentProvider?: "cod" | "stripe" | "sslcommerz"; paymentStatus: PaymentStatus; status: OrderStatus; createdAt: string;
 }
 export interface Transaction { _id: string; orderId: string | Order; userId: string | User; provider: string; providerTransactionId?: string; amount: number; status: PaymentStatus; createdAt: string; }
 export interface PaymentRecord extends Transaction {
