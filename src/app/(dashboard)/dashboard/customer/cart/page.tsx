@@ -57,11 +57,28 @@ export default function CustomerCartPage() {
   }, [items]);
 
   useEffect(() => {
+    const defaultAddress = user?.addresses?.find((address) => address.isDefault)
+      ?? user?.addresses?.[0];
+
     if (user?.name) {
       setContactName((previous) => previous || user.name);
     }
 
-    if (user?.phone) {
+    if (defaultAddress) {
+      setContactName((previous) => previous || defaultAddress.fullName || user?.name || "");
+      setContactPhone((previous) => previous || defaultAddress.phone || user?.phone || "");
+      setDeliveryAddress((previous) => {
+        if (previous) return previous;
+        return [
+          defaultAddress.line1,
+          defaultAddress.line2,
+          defaultAddress.city,
+          defaultAddress.state,
+          defaultAddress.postalCode,
+          defaultAddress.country,
+        ].filter(Boolean).join(", ");
+      });
+    } else if (user?.phone) {
       setContactPhone((previous) => previous || user.phone || "");
     }
   }, [user]);
@@ -239,6 +256,12 @@ export default function CustomerCartPage() {
                         <p className="text-xs font-medium text-emerald-700">
                           {formatPrice(item.unitPrice)} each
                         </p>
+                        {typeof item.stock === "number" &&
+                          item.quantity >= item.stock && (
+                            <p className="text-[11px] text-amber-700">
+                              Maximum available stock reached
+                            </p>
+                          )}
                       </div>
                     </div>
 
@@ -265,7 +288,11 @@ export default function CustomerCartPage() {
                           onClick={() =>
                             updateQty(item.productId, item.quantity + 1)
                           }
-                          disabled={loading}
+                          disabled={
+                            loading ||
+                            (typeof item.stock === "number" &&
+                              item.quantity >= item.stock)
+                          }
                           className="p-2 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                           aria-label="Increase quantity"
                         >
