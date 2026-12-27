@@ -10,9 +10,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import type { Product } from "@/types";
 import { formatPrice, productImage } from "@/lib/utils";
 import { useCart } from "@/providers/cart-provider";
+import { useState } from "react";
 
 export function ProductCard({ product }: { product: Product }) {
   const { addItem } = useCart();
+  const [adding, setAdding] = useState(false);
 
   const storeName =
     typeof product.storeId === "object"
@@ -23,9 +25,19 @@ export function ProductCard({ product }: { product: Product }) {
       ? product.categoryId.name
       : "Grocery";
 
-  const available =
-    product.stock - (product.reservedStock || 0) > 0 &&
-    product.isActive !== false;
+  const availableQty = Math.max(0, product.stock - (product.reservedStock || 0));
+  const available = availableQty > 0 && product.isActive !== false;
+  const lowStock = available && availableQty <= 5;
+  const hasRating = typeof product.ratingAverage === "number" && product.ratingAverage > 0;
+
+  const handleAdd = async () => {
+    setAdding(true);
+    try {
+      await addItem(product);
+    } finally {
+      setAdding(false);
+    }
+  };
 
   const hasDiscount =
     !!product.compareAtPrice && product.compareAtPrice > product.price;
@@ -65,10 +77,12 @@ export function ProductCard({ product }: { product: Product }) {
           <div>
             <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="truncate">{categoryName}</span>
-              <span className="inline-flex shrink-0 items-center gap-1">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                {(product.ratingAverage || 4.8).toFixed(1)}
-              </span>
+              {hasRating && (
+                <span className="inline-flex shrink-0 items-center gap-1">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  {(product.ratingAverage ?? 0).toFixed(1)}
+                </span>
+              )}
             </div>
 
             <Link href={`/products/${product._id}`} className="block">
@@ -99,7 +113,11 @@ export function ProductCard({ product }: { product: Product }) {
                   available ? "text-emerald-700" : "text-red-600"
                 }`}
               >
-                {available ? "In stock" : "Unavailable"}
+                {!available
+                  ? "Unavailable"
+                  : lowStock
+                    ? `Only ${availableQty} left`
+                    : "In stock"}
               </span>
             </div>
 
@@ -117,12 +135,12 @@ export function ProductCard({ product }: { product: Product }) {
               </Button>
               <Button
                 size="sm"
-                onClick={() => addItem(product)}
-                disabled={!available}
+                onClick={handleAdd}
+                disabled={!available || adding}
                 className="rounded-lg"
               >
                 <ShoppingCart className="mr-1.5 h-3.5 w-3.5" />
-                Add
+                {adding ? "Adding..." : "Add"}
               </Button>
             </div>
           </div>
