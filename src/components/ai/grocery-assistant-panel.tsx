@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Bot, Send, CheckCircle2, Minus, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bot, Send, CheckCircle2, Minus, Plus, RotateCcw } from "lucide-react";
 import { aiService } from "@/services/ai.service";
 import { getErrorMessage } from "@/lib/utils";
 
@@ -36,6 +36,13 @@ export function GroceryAssistantPanel({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const [serviceStatus, setServiceStatus] = useState<"unknown" | "connected" | "unavailable">("unknown");
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [messages, sending, minimized]);
 
   const sendPrompt = async (text: string) => {
     const prompt = text.trim();
@@ -67,6 +74,7 @@ export function GroceryAssistantPanel({
         throw new Error("The AI assistant did not return an answer. Please try again.");
       }
 
+      setServiceStatus("connected");
       setMessages((prev) => [
         ...prev,
         {
@@ -77,15 +85,19 @@ export function GroceryAssistantPanel({
         },
       ]);
     } catch (error) {
+      const message = getErrorMessage(
+        error,
+        "AI service is busy right now. Please sign in and try again.",
+      );
+      if (/not configured|unavailable|api key/i.test(message)) {
+        setServiceStatus("unavailable");
+      }
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           sender: "bot",
-          text: getErrorMessage(
-            error,
-            "AI service is busy right now. Please sign in and try again.",
-          ),
+          text: message,
         },
       ]);
     } finally {
@@ -105,28 +117,61 @@ export function GroceryAssistantPanel({
           <div>
             <div className="flex items-center gap-2">
               <p className="text-sm font-semibold">FresHora AI Assistant</p>
-              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-200">
-                <span className="h-2 w-2 rounded-full bg-emerald-300" />
-                Online
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] ${
+                  serviceStatus === "unavailable"
+                    ? "text-amber-200"
+                    : "text-emerald-200"
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    serviceStatus === "unavailable"
+                      ? "bg-amber-300"
+                      : serviceStatus === "connected"
+                        ? "bg-emerald-300"
+                        : "bg-emerald-200/60"
+                  }`}
+                />
+                {serviceStatus === "connected"
+                  ? "Connected"
+                  : serviceStatus === "unavailable"
+                    ? "Unavailable"
+                    : "Gemini"}
               </span>
             </div>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setMinimized((v) => !v)}
-          aria-label="Toggle assistant"
-          aria-expanded={!minimized}
-          className="rounded-lg p-1.5 text-white/85 hover:bg-white/10"
-        >
-          {minimized ? <Plus className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMessages(INITIAL_MESSAGES);
+              setServiceStatus("unknown");
+            }}
+            aria-label="Clear conversation"
+            title="Clear conversation"
+            className="rounded-lg p-1.5 text-white/85 hover:bg-white/10"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMinimized((v) => !v)}
+            aria-label="Toggle assistant"
+            aria-expanded={!minimized}
+            className="rounded-lg p-1.5 text-white/85 hover:bg-white/10"
+          >
+            {minimized ? <Plus className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
+          </button>
+        </div>
       </div>
 
       {!minimized && (
         <>
           <div
+            ref={scrollRef}
             className={`flex-1 space-y-3.5 overflow-y-auto bg-[#f7faf8] p-4 ${
               compact ? "max-h-[540px]" : "max-h-[430px]"
             }`}
