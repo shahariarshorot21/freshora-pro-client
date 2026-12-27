@@ -17,14 +17,9 @@ export function SiteFooter() {
         <div>
           <div className="flex items-center gap-2.5">
             <Logo light />
-            <span className="font-display text-xl font-bold tracking-tight">
-              GreenBasket
-            </span>
           </div>
           <p className="mt-4 max-w-sm text-sm leading-7 text-white/75">
-            GreenBasket brings farm-fresh groceries, pantry essentials, and
-            everyday value to your doorstep with a smarter marketplace
-            experience.
+            FresHora brings farm-fresh groceries, fresh produce, pantry essentials, and everyday value to your doorstep with a smarter grocery marketplace experience.
           </p>
           <div className="mt-5 flex gap-3">
             <a
@@ -108,11 +103,11 @@ export function SiteFooter() {
             </li>
             <li className="flex gap-3">
               <Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>+880 1700-000000</span>
+              <span>+096XX-XXXXXX</span>
             </li>
             <li className="flex gap-3">
               <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>support@greenbasket.com</span>
+              <span>support@freshora.com</span>
             </li>
           </ul>
         </div>
@@ -120,7 +115,7 @@ export function SiteFooter() {
 
       <div className="border-t border-white/10">
         <div className="container-shell flex flex-col items-center justify-between gap-3 py-5 text-sm text-white/60 sm:flex-row">
-          <p>© {new Date().getFullYear()} GreenBasket. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} FresHora. All rights reserved.</p>
           <p>Smart grocery marketplace &amp; delivery.</p>
         </div>
       </div>
