@@ -26,56 +26,64 @@ import { useAuth } from "@/providers/auth-provider";
 import { toast } from "sonner";
 
 const CART_ROUTE = "/dashboard/customer/cart";
-const ORDERS_ROUTE = "/dashboard/customer/orders";
 
 export default function ProductDetailsPage() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [qty, setQty] = useState(1);
   const { addItem } = useCart();
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (authLoading || !id) return;
+    if (!id) return;
 
-    if (!user) {
-      toast.info("Please login to view product details");
-      router.replace(
-        `/login?redirect=${encodeURIComponent(`/products/${id}`)}`
-      );
-      return;
-    }
-
+    let active = true;
+    setLoading(true);
     (async () => {
       try {
         const res = await catalogService.product(id);
-        setProduct(res.data);
+        if (active) {
+          setProduct(res.data);
+          setError("");
+        }
       } catch (e) {
-        toast.error(getErrorMessage(e, "Product not found"));
-        setProduct(null);
+        if (active) {
+          toast.error(getErrorMessage(e, "Product not found"));
+          setProduct(null);
+          setError(getErrorMessage(e, "We could not load this product."));
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     })();
-  }, [id, user, authLoading, router]);
+    return () => {
+      active = false;
+    };
+  }, [id]);
 
-  if (authLoading || !user) return <PageLoader label="Checking session..." />;
   if (loading) return <PageLoader label="Loading product..." />;
 
   if (!product) {
     return (
       <div className="container-shell py-16 text-center">
-        <p className="text-muted-foreground">Product not found.</p>
+        <p className="text-muted-foreground">{error || "Product not found."}</p>
         <Button asChild className="mt-4">
           <Link href="/shop">Back to shop</Link>
         </Button>
       </div>
     );
   }
+
+  const requireSignIn = () => {
+    toast.info("Please sign in to add items to your cart");
+    router.push(`/login?redirect=${encodeURIComponent(`/products/${id}`)}`);
+    return false;
+  };
 
   const storeName =
     typeof product.storeId === "object"
@@ -102,6 +110,7 @@ export default function ProductDetailsPage() {
     : 0;
 
   const handleAdd = async () => {
+    if (!user) return requireSignIn();
     setSubmitting(true);
     try {
       const ok = await addItem(product, qty);
@@ -114,11 +123,12 @@ export default function ProductDetailsPage() {
   };
 
   const handleOrderNow = async () => {
+    if (!user) return requireSignIn();
     setSubmitting(true);
     try {
       const ok = await addItem(product, qty);
       if (ok) {
-        router.push(ORDERS_ROUTE);
+        router.push(CART_ROUTE);
       }
     } finally {
       setSubmitting(false);
