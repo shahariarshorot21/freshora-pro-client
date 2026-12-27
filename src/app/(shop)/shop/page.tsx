@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useCallback, useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Search, RotateCcw } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -11,9 +11,20 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { catalogService } from "@/services/catalog.service";
 import type { Category, Product, Store } from "@/types";
 
+const FILTER_KEYS = [
+  "search",
+  "category",
+  "store",
+  "minPrice",
+  "maxPrice",
+  "inStock",
+  "onSale",
+] as const;
+
 function ShopPageInner() {
   const sp = useSearchParams();
   const router = useRouter();
+  const queryString = sp.toString();
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -26,86 +37,105 @@ function ShopPageInner() {
     totalPage?: number;
   }>({});
 
-  const [search, setSearch] = useState(sp.get("search") || "");
-  const [category, setCategory] = useState(sp.get("category") || "");
-  const [store, setStore] = useState(sp.get("store") || "");
-  const [minPrice, setMinPrice] = useState(sp.get("minPrice") || "");
-  const [maxPrice, setMaxPrice] = useState(sp.get("maxPrice") || "");
-  const [inStock, setInStock] = useState(sp.get("inStock") || "");
-  const [page, setPage] = useState(Number(sp.get("page") || 1));
+  // Draft values for text/number inputs; committed to URL on Apply or Enter.
+  const [searchDraft, setSearchDraft] = useState(sp.get("search") || "");
+  const [minPriceDraft, setMinPriceDraft] = useState(sp.get("minPrice") || "");
+  const [maxPriceDraft, setMaxPriceDraft] = useState(sp.get("maxPrice") || "");
 
-  useEffect(() => {
-    setCategory(sp.get("category") || "");
-    setSearch(sp.get("search") || "");
-  }, [sp]);
-
-  const load = async () => {
-    setLoading(true);
-
-    try {
-      const [pRes, cRes, sRes] = await Promise.all([
-        catalogService.products({
-          search: search || undefined,
-          category: category || undefined,
-          store: store || undefined,
-          minPrice: minPrice || undefined,
-          maxPrice: maxPrice || undefined,
-          inStock: inStock || undefined,
-          page,
-          limit: 18,
-        }),
-        catalogService.categories({ limit: 100 }),
-        catalogService.stores({ limit: 100 }),
-      ]);
-
-      setProducts(pRes.data || []);
-      setMeta(
-        pRes.meta || { total: (pRes.data || []).length, page, totalPage: 1 }
-      );
-      setCategories(cRes.data || []);
-      setStores(sRes.data || []);
-    } catch {
-      setProducts([]);
-      setMeta({});
-    } finally {
-      setLoading(false);
-    }
+  const filters = {
+    search: sp.get("search") || "",
+    category: sp.get("category") || "",
+    store: sp.get("store") || "",
+    minPrice: sp.get("minPrice") || "",
+    maxPrice: sp.get("maxPrice") || "",
+    inStock: sp.get("inStock") || "",
+    onSale: sp.get("onSale") || "",
+    page: Math.max(1, Number(sp.get("page") || 1) || 1),
   };
 
   useEffect(() => {
-    load();
+    setSearchDraft(filters.search);
+    setMinPriceDraft(filters.minPrice);
+    setMaxPriceDraft(filters.maxPrice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, store, inStock, page]);
+  }, [queryString]);
+
+  const navigate = useCallback(
+    (updates: Record<string, string>, resetPage = true) => {
+      const next = new URLSearchParams(sp.toString());
+      Object.entries(updates).forEach(([key, value]) => {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      });
+      if (resetPage && !("page" in updates)) next.delete("page");
+      const qs = next.toString();
+      router.push(qs ? `/shop?${qs}` : "/shop");
+    },
+    [router, sp],
+  );
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    (async () => {
+      try {
+        const [pRes, cRes, sRes] = await Promise.all([
+          catalogService.products({
+            search: filters.search || undefined,
+            category: filters.category || undefined,
+            store: filters.store || undefined,
+            minPrice: filters.minPrice || undefined,
+            maxPrice: filters.maxPrice || undefined,
+            inStock: filters.inStock || undefined,
+            onSale: filters.onSale || undefined,
+            page: filters.page,
+            limit: 18,
+          }),
+          catalogService.categories({ limit: 100 }),
+          catalogService.stores({ limit: 100 }),
+        ]);
+        if (!active) return;
+        setProducts(pRes.data || []);
+        setMeta(
+          pRes.meta || {
+            total: (pRes.data || []).length,
+            page: filters.page,
+            totalPage: 1,
+          },
+        );
+        setCategories(cRes.data || []);
+        setStores(sRes.data || []);
+      } catch {
+        if (!active) return;
+        setProducts([]);
+        setMeta({});
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryString]);
 
   const applyFilters = () => {
-    setPage(1);
-
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    if (category) params.set("category", category);
-    if (store) params.set("store", store);
-    if (minPrice) params.set("minPrice", minPrice);
-    if (maxPrice) params.set("maxPrice", maxPrice);
-    if (inStock) params.set("inStock", inStock);
-
-    router.push(`/shop${params.toString() ? `?${params}` : ""}`);
-    load();
+    navigate({
+      search: searchDraft.trim(),
+      minPrice: minPriceDraft.trim(),
+      maxPrice: maxPriceDraft.trim(),
+    });
   };
 
   const clear = () => {
-    setSearch("");
-    setCategory("");
-    setStore("");
-    setMinPrice("");
-    setMaxPrice("");
-    setInStock("");
-    setPage(1);
-
-    router.push("/shop");
-    setTimeout(() => {
-      load();
-    }, 0);
+    const empty: Record<string, string> = {};
+    FILTER_KEYS.forEach((key) => {
+      empty[key] = "";
+    });
+    navigate(empty);
   };
+
+  const hasFilters = FILTER_KEYS.some((key) => Boolean(filters[key]));
 
   return (
     <div className="container-shell py-10">
@@ -131,12 +161,12 @@ function ShopPageInner() {
 
       {/* Horizontal Filter Bar + Category Pills */}
       <div className="mb-8 space-y-3 rounded-2xl border border-border/70 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_0.9fr_0.75fr_0.75fr_auto]">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_0.9fr_0.9fr_0.75fr_0.75fr_auto]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && applyFilters()}
               placeholder="Search products..."
               className="h-10 rounded-xl pl-10"
@@ -144,8 +174,8 @@ function ShopPageInner() {
           </div>
 
           <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            value={filters.category}
+            onChange={(e) => navigate({ category: e.target.value })}
             className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
             aria-label="Category"
           >
@@ -158,8 +188,8 @@ function ShopPageInner() {
           </select>
 
           <select
-            value={store}
-            onChange={(e) => setStore(e.target.value)}
+            value={filters.store}
+            onChange={(e) => navigate({ store: e.target.value })}
             className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
             aria-label="Store"
           >
@@ -172,8 +202,8 @@ function ShopPageInner() {
           </select>
 
           <select
-            value={inStock}
-            onChange={(e) => setInStock(e.target.value)}
+            value={filters.inStock}
+            onChange={(e) => navigate({ inStock: e.target.value })}
             className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
             aria-label="Availability"
           >
@@ -182,18 +212,32 @@ function ShopPageInner() {
             <option value="false">Out of stock</option>
           </select>
 
+          <select
+            value={filters.onSale}
+            onChange={(e) => navigate({ onSale: e.target.value })}
+            className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+            aria-label="Offers"
+          >
+            <option value="">All prices</option>
+            <option value="true">On sale</option>
+          </select>
+
           <Input
             type="number"
-            value={minPrice}
-            onChange={(e) => setMinPrice(e.target.value)}
+            min="0"
+            value={minPriceDraft}
+            onChange={(e) => setMinPriceDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && applyFilters()}
             placeholder="Min price"
             className="h-10 rounded-xl"
           />
 
           <Input
             type="number"
-            value={maxPrice}
-            onChange={(e) => setMaxPrice(e.target.value)}
+            min="0"
+            value={maxPriceDraft}
+            onChange={(e) => setMaxPriceDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && applyFilters()}
             placeholder="Max price"
             className="h-10 rounded-xl"
           />
@@ -208,7 +252,8 @@ function ShopPageInner() {
           <button
             type="button"
             onClick={clear}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+            disabled={!hasFilters}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-50"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Reset
           </button>
@@ -217,9 +262,9 @@ function ShopPageInner() {
 
           <button
             type="button"
-            onClick={() => setCategory("")}
+            onClick={() => navigate({ category: "" })}
             className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-              category === ""
+              filters.category === ""
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "border border-border bg-background text-foreground hover:bg-accent"
             }`}
@@ -228,12 +273,12 @@ function ShopPageInner() {
           </button>
 
           {categories.map((c) => {
-            const active = category === c._id;
+            const active = filters.category === c._id;
             return (
               <button
                 key={c._id}
                 type="button"
-                onClick={() => setCategory(c._id)}
+                onClick={() => navigate({ category: c._id })}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                   active
                     ? "bg-primary text-primary-foreground shadow-sm"
@@ -251,7 +296,7 @@ function ShopPageInner() {
       <div className="mb-4 flex items-center justify-between text-sm text-muted-foreground">
         <span>{meta.total ?? products.length} products found</span>
         <span>
-          Page {meta.page || page} of {meta.totalPage || 1}
+          Page {meta.page || filters.page} of {meta.totalPage || 1}
         </span>
       </div>
 
@@ -268,16 +313,20 @@ function ShopPageInner() {
           <div className="mt-8 flex items-center justify-center gap-3">
             <Button
               variant="outline"
-              disabled={(meta.page || page) <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={(meta.page || filters.page) <= 1}
+              onClick={() =>
+                navigate({ page: String(Math.max(1, filters.page - 1)) }, false)
+              }
             >
               Previous
             </Button>
 
             <Button
               variant="outline"
-              disabled={(meta.page || page) >= (meta.totalPage || 1)}
-              onClick={() => setPage((p) => p + 1)}
+              disabled={(meta.page || filters.page) >= (meta.totalPage || 1)}
+              onClick={() =>
+                navigate({ page: String(filters.page + 1) }, false)
+              }
             >
               Next
             </Button>
