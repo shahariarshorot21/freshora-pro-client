@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { CheckCircle2, XCircle, Clock, Loader2 } from "lucide-react";
+import { CheckCircle2, XCircle, Clock, Loader2, RotateCcw } from "lucide-react";
 
 import { api } from "@/lib/api";
 import { getErrorMessage } from "@/lib/utils";
@@ -18,25 +18,28 @@ type CallbackResponse = {
   };
 };
 
-export default function PaymentCallbackPage() {
+function PaymentCallbackInner() {
   const params = useParams<{ status: string }>();
   const searchParams = useSearchParams();
   const status = params?.status || "success";
+  const queryString = searchParams.toString();
   const [state, setState] = useState<CallbackState>("loading");
   const [message, setMessage] = useState("");
   const [orderNumber, setOrderNumber] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
+  const verify = useCallback(() => {
     if (!["success", "fail", "cancel"].includes(status)) {
       setState("error");
       setMessage("Unknown payment callback status.");
       return;
     }
 
-    const query = new URLSearchParams(searchParams.toString());
-    const path = `/payments/${status}${query.toString() ? `?${query.toString()}` : ""}`;
-
+    const path = `/payments/${status}${queryString ? `?${queryString}` : ""}`;
     let active = true;
+    setState("loading");
+    setMessage("");
+
     api
       .get<CallbackResponse>(path, { auth: false })
       .then((res) => {
@@ -70,7 +73,9 @@ export default function PaymentCallbackPage() {
     return () => {
       active = false;
     };
-  }, [params, searchParams, status]);
+  }, [status, queryString]);
+
+  useEffect(() => verify(), [verify, attempt]);
 
   const icon =
     state === "loading" || state === "pending" ? (
@@ -104,6 +109,16 @@ export default function PaymentCallbackPage() {
           <p className="mt-2 text-xs font-medium text-slate-500">Order: {orderNumber}</p>
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {state === "error" && (
+            <button
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#16a34a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#15803d]"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Retry verification
+            </button>
+          )}
           <Link
             href="/dashboard/customer/orders"
             className="rounded-full bg-[#16a34a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#15803d]"
@@ -119,5 +134,19 @@ export default function PaymentCallbackPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function PaymentCallbackPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen items-center justify-center bg-[#f8faf7] px-4">
+          <Loader2 className="h-8 w-8 animate-spin text-emerald-700" />
+        </main>
+      }
+    >
+      <PaymentCallbackInner />
+    </Suspense>
   );
 }
