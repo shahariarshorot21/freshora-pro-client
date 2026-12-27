@@ -29,6 +29,7 @@ const STATUS_TONES: Record<string, string> = {
 export function PaymentList({ role, title, subtitle }: PaymentListProps) {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
 
   const load = useCallback(async () => {
@@ -36,8 +37,11 @@ export function PaymentList({ role, title, subtitle }: PaymentListProps) {
       setLoading(true);
       const res = await orderService.listPayments();
       setPayments(res.data || []);
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Could not load payments."));
+      setError("");
+    } catch (loadError) {
+      const message = getErrorMessage(loadError, "Could not load payments.");
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -67,6 +71,17 @@ export function PaymentList({ role, title, subtitle }: PaymentListProps) {
   }, [payments, search]);
 
   const links = role === "admin" ? adminLinks : managerLinks;
+  const paidTotal = payments
+    .filter((payment) => payment.status === "paid")
+    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+  const pendingTotal = payments
+    .filter((payment) => payment.status === "pending")
+    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+
+  const providerLabel = (payment: PaymentRecord) => {
+    const provider = payment.gateway || payment.provider || "Payment";
+    return provider === "cod" ? "Cash on Delivery" : provider;
+  };
 
   return (
     <DashboardShell role={role} links={links} title={role === "admin" ? "Admin" : "Manager"}>
@@ -85,7 +100,27 @@ export function PaymentList({ role, title, subtitle }: PaymentListProps) {
           </button>
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border bg-white p-4">
+            <p className="text-xs font-medium text-slate-500">Payment records</p>
+            <p className="mt-1 font-display text-xl font-bold text-slate-900">{payments.length}</p>
+          </div>
+          <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-4">
+            <p className="text-xs font-medium text-emerald-800">Paid total</p>
+            <p className="mt-1 font-display text-xl font-bold text-emerald-900">{formatPrice(paidTotal)}</p>
+          </div>
+          <div className="rounded-2xl border border-amber-200/70 bg-amber-50/60 p-4">
+            <p className="text-xs font-medium text-amber-800">Pending total</p>
+            <p className="mt-1 font-display text-xl font-bold text-amber-900">{formatPrice(pendingTotal)}</p>
+          </div>
+        </div>
+
         <div className="rounded-2xl border bg-white p-5">
+          {error && (
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              {error}
+            </div>
+          )}
           <input
             type="search"
             value={search}
@@ -120,7 +155,7 @@ export function PaymentList({ role, title, subtitle }: PaymentListProps) {
                           Txn: {payment.transactionId || payment._id}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {payment.gateway || payment.provider || "Payment"} ·{" "}
+                          {providerLabel(payment)} ·{" "}
                           {formatDate(payment.paymentDate || payment.createdAt)}
                         </p>
                         {payment.failureReason && (
