@@ -4,7 +4,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode, type ElementType } from "react";
+import { useEffect, useState, type ReactNode, type ElementType } from "react";
 
 import {
   Bot,
@@ -54,6 +54,24 @@ export function DashboardShell({
   const { count } = useCart();
 
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
 
   const avatarSrc = user?.avatar?.url || user?.image || "";
 
@@ -227,6 +245,9 @@ export function DashboardShell({
             onClick={() => setOpen(false)}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Dashboard navigation"
               className="h-full w-[280px] max-w-[85vw] overflow-y-auto shadow-xl"
               onClick={(e) => e.stopPropagation()}
             >
