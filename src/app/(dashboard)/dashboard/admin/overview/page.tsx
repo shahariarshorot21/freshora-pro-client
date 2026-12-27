@@ -30,8 +30,18 @@ interface AdminDashboardPayload {
   users?: { total?: number; byRole?: Record<string, number> };
   stores?: { total?: number; active?: number };
   products?: { total?: number; lowStock?: number };
-  revenue?: { grossRevenue?: number; orders?: number };
+  orders?: {
+    total?: number;
+    pending?: number;
+    delivered?: number;
+    cancelled?: number;
+    codPendingOrders?: number;
+    codPendingAmount?: number;
+    byStatus?: Record<string, number>;
+  };
+  revenue?: { grossRevenue?: number; averageOrderValue?: number; orders?: number };
   sales?: Array<{ date?: string; orders?: number }>;
+  monthlySales?: Array<{ month?: string; orders?: number; revenue?: number }>;
   recentOrders?: Array<{
     _id: string;
     orderNumber?: string;
@@ -89,18 +99,10 @@ export default function AdminOverviewPage() {
     const totalProducts = Number(data?.products?.total ?? 0);
     const recentOrders = data?.recentOrders || [];
 
-    const totalOrders = Number(data?.revenue?.orders ?? recentOrders.length);
-    const pendingOrders = recentOrders.filter((o) =>
-      ["pending", "processing", "confirmed"].includes(
-        (o.status || "").toLowerCase(),
-      ),
-    ).length;
-    const deliveredOrders = recentOrders.filter((o) =>
-      ["delivered", "completed"].includes((o.status || "").toLowerCase()),
-    ).length;
-    const cancelledOrders = recentOrders.filter((o) =>
-      ["cancelled", "canceled"].includes((o.status || "").toLowerCase()),
-    ).length;
+    const totalOrders = Number(data?.orders?.total ?? data?.revenue?.orders ?? 0);
+    const pendingOrders = Number(data?.orders?.pending ?? 0);
+    const deliveredOrders = Number(data?.orders?.delivered ?? 0);
+    const cancelledOrders = Number(data?.orders?.cancelled ?? 0);
     const totalRevenue = Number(data?.revenue?.grossRevenue ?? 0);
 
     return {
@@ -117,14 +119,20 @@ export default function AdminOverviewPage() {
     };
   }, [data]);
 
-  const months = [
-    { label: "Jul", value: 32 },
-    { label: "Aug", value: 48 },
-    { label: "Sep", value: 62 },
-    { label: "Oct", value: 70 },
-    { label: "Nov", value: 78 },
-    { label: "Dec", value: 92 },
-  ];
+  const monthlySales = data?.monthlySales || [];
+  const maxMonthlyRevenue = Math.max(1, ...monthlySales.map((m) => Number(m.revenue ?? 0)));
+  const months = monthlySales.map((m) => {
+    const [year, month] = (m.month || "").split("-");
+    const label = month
+      ? new Date(Number(year), Number(month) - 1, 1).toLocaleString("en-US", { month: "short" })
+      : m.month || "";
+    return {
+      label,
+      revenue: Number(m.revenue ?? 0),
+      orders: Number(m.orders ?? 0),
+      value: Math.round((Number(m.revenue ?? 0) / maxMonthlyRevenue) * 100),
+    };
+  });
 
   const totalAnalytics = Math.max(
     1,
@@ -149,9 +157,11 @@ export default function AdminOverviewPage() {
               Here&apos;s an overview of your FresHora platform activity.
             </p>
           </div>
-          <div className="rounded-xl bg-white/85 px-4 py-2 text-xs font-semibold text-[#0f5132]">
-            {user?.email || "mdshahariarhossenshorot21@gmail.com"}
-          </div>
+          {user?.email && (
+            <div className="rounded-xl bg-white/85 px-4 py-2 text-xs font-semibold text-[#0f5132]">
+              {user.email}
+            </div>
+          )}
         </div>
 
         {/* 8 Stat Cards */}
@@ -168,7 +178,7 @@ export default function AdminOverviewPage() {
                 Total Customers
               </p>
               <p className="text-[11px] font-medium text-emerald-700">
-                ↑ Active users
+                Registered accounts
               </p>
             </div>
           </div>
@@ -205,7 +215,7 @@ export default function AdminOverviewPage() {
                 Total Stores
               </p>
               <p className="text-[11px] font-medium text-emerald-700">
-                ↑ Active stores
+                {data?.stores?.active ?? 0} active stores
               </p>
             </div>
           </div>
@@ -222,7 +232,7 @@ export default function AdminOverviewPage() {
                 Total Products
               </p>
               <p className="text-[11px] font-medium text-emerald-700">
-                ↑ Catalogue
+                {data?.products?.lowStock ?? 0} low stock alerts
               </p>
             </div>
           </div>
@@ -290,7 +300,7 @@ export default function AdminOverviewPage() {
                 Total Revenue
               </p>
               <p className="text-[11px] font-medium text-emerald-700">
-                ↑ Paid orders
+                Paid + active COD orders
               </p>
             </div>
           </div>
@@ -308,22 +318,29 @@ export default function AdminOverviewPage() {
               </span>
             </div>
 
-            <div className="mt-6 flex h-44 items-end justify-between gap-3 border-b pb-3">
-              {months.map((m) => (
-                <div
-                  key={m.label}
-                  className="flex flex-1 flex-col items-center gap-1.5"
-                >
-                  <div className="flex h-36 w-full items-end justify-center">
-                    <div
-                      className="w-7 rounded-t-lg bg-emerald-600"
-                      style={{ height: `${m.value}%` }}
-                    />
+            {months.length === 0 ? (
+              <div className="mt-6 flex h-44 items-center justify-center rounded-xl border border-dashed text-sm text-slate-500">
+                No recognized order revenue yet.
+              </div>
+            ) : (
+              <div className="mt-6 flex h-44 items-end justify-between gap-3 border-b pb-3">
+                {months.map((m, idx) => (
+                  <div
+                    key={`${m.label}-${idx}`}
+                    className="flex flex-1 flex-col items-center gap-1.5"
+                  >
+                    <div className="flex h-36 w-full items-end justify-center">
+                      <div
+                        className="w-7 rounded-t-lg bg-emerald-600"
+                        style={{ height: `${m.value}%` }}
+                        title={`${m.label}: ${formatPrice(m.revenue)} from ${m.orders} orders`}
+                      />
+                    </div>
+                    <span className="text-xs text-slate-500">{m.label}</span>
                   </div>
-                  <span className="text-xs text-slate-500">{m.label}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl border bg-white p-5 xl:col-span-3">
@@ -379,7 +396,7 @@ export default function AdminOverviewPage() {
                   View Shop
                 </Link>
                 <Link
-                  href="/dashboard/admin/transactions"
+                  href="/dashboard/admin/orders"
                   className="flex items-center gap-2 rounded-xl border p-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <ClipboardList className="h-4 w-4 text-emerald-700" />
@@ -398,10 +415,12 @@ export default function AdminOverviewPage() {
             <div className="mt-4 rounded-xl border border-emerald-200 bg-[#e8f8f0] p-3 text-xs">
               <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
                 <Activity className="h-4 w-4" />
-                All Systems Operational
+                Live Platform Data
               </div>
               <p className="mt-1 text-[11px] text-emerald-900/75">
-                API · Database · Payment Gateway Active
+                {data?.orders?.codPendingOrders
+                  ? `${data.orders.codPendingOrders} COD orders awaiting cash collection (${formatPrice(data.orders.codPendingAmount ?? 0)})`
+                  : "API · MongoDB aggregates · updated on each load"}
               </p>
             </div>
           </div>

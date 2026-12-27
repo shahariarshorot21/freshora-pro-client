@@ -53,8 +53,16 @@ interface OrderRow {
 interface ManagerDashboardData {
   storeIds?: string[];
   products?: { total?: number; active?: number };
+  orders?: {
+    total?: number;
+    pending?: number;
+    delivered?: number;
+    cancelled?: number;
+    byStatus?: Record<string, number>;
+  };
   ordersByStatus?: Record<string, number>;
-  revenue?: { revenue?: number; unitsSold?: number };
+  revenue?: { revenue?: number; unitsSold?: number; orders?: number };
+  monthlySales?: Array<{ month?: string; revenue?: number; unitsSold?: number }>;
   lowStock?: Array<{ _id?: string; stock?: number; reservedStock?: number }>;
 }
 
@@ -100,24 +108,31 @@ export default function ManagerOverviewPage() {
 
   const computed = useMemo(() => {
     const totalProducts = statsData?.products?.total ?? products.length;
-    const outOfStock = products.filter(
-      (p) => Math.max(0, p.stock - (p.reservedStock ?? 0)) === 0,
-    ).length;
-    const lowStock =
-      statsData?.lowStock?.length ??
-      products.filter((p) => {
-        const avail = Math.max(0, p.stock - (p.reservedStock ?? 0));
-        return avail > 0 && avail <= 5;
-      }).length;
+    const lowStockRows = statsData?.lowStock;
+    const outOfStock = lowStockRows
+      ? lowStockRows.filter((p) => Math.max(0, (p.stock ?? 0) - (p.reservedStock ?? 0)) === 0).length
+      : products.filter((p) => Math.max(0, p.stock - (p.reservedStock ?? 0)) === 0).length;
+    const lowStock = lowStockRows
+      ? lowStockRows.filter((p) => {
+          const avail = Math.max(0, (p.stock ?? 0) - (p.reservedStock ?? 0));
+          return avail > 0;
+        }).length
+      : products.filter((p) => {
+          const avail = Math.max(0, p.stock - (p.reservedStock ?? 0));
+          return avail > 0 && avail <= 5;
+        }).length;
     const availableProducts = Math.max(0, totalProducts - outOfStock);
 
     const byStatus = statsData?.ordersByStatus || {};
     const totalOrders =
+      Number(statsData?.orders?.total ?? 0) ||
       Object.values(byStatus).reduce((a, b) => a + Number(b || 0), 0) ||
       orders.length;
     const pendingOrders =
+      Number(statsData?.orders?.pending ?? 0) ||
       Number(byStatus.pending || 0) + Number(byStatus.processing || 0);
     const completedOrders =
+      Number(statsData?.orders?.delivered ?? 0) ||
       Number(byStatus.delivered || 0) + Number(byStatus.completed || 0);
     const totalSales = statsData?.revenue?.revenue ?? 0;
 
@@ -143,12 +158,22 @@ export default function ManagerOverviewPage() {
     }
   };
 
-  const chartBars = [
-    { label: "Week 1", sales: 58, orders: 45 },
-    { label: "Week 2", sales: 68, orders: 52 },
-    { label: "Week 3", sales: 75, orders: 60 },
-    { label: "Week 4", sales: 95, orders: 78 },
-  ];
+  const monthlySales = statsData?.monthlySales || [];
+  const maxRevenue = Math.max(1, ...monthlySales.map((m) => Number(m.revenue ?? 0)));
+  const maxUnits = Math.max(1, ...monthlySales.map((m) => Number(m.unitsSold ?? 0)));
+  const chartBars = monthlySales.map((m) => {
+    const [year, month] = (m.month || "").split("-");
+    const label = month
+      ? new Date(Number(year), Number(month) - 1, 1).toLocaleString("en-US", { month: "short" })
+      : m.month || "";
+    return {
+      label,
+      revenue: Number(m.revenue ?? 0),
+      unitsSold: Number(m.unitsSold ?? 0),
+      sales: Math.round((Number(m.revenue ?? 0) / maxRevenue) * 100),
+      orders: Math.round((Number(m.unitsSold ?? 0) / maxUnits) * 100),
+    };
+  });
 
   return (
     <DashboardShell
@@ -471,28 +496,36 @@ export default function ManagerOverviewPage() {
               <h2 className="font-display text-lg font-bold text-slate-900">
                 Sales Overview
               </h2>
-              <p className="text-xs text-slate-500">Weekly performance</p>
+              <p className="text-xs text-slate-500">Monthly revenue (green) &amp; units sold (blue)</p>
 
-              <div className="mt-5 flex h-44 items-end justify-between gap-3 border-b pb-3">
-                {chartBars.map((b) => (
-                  <div
-                    key={b.label}
-                    className="flex flex-1 flex-col items-center gap-1"
-                  >
-                    <div className="flex h-36 w-full items-end justify-center gap-1">
-                      <div
-                        className="w-3 rounded-t bg-emerald-600"
-                        style={{ height: `${b.sales}%` }}
-                      />
-                      <div
-                        className="w-3 rounded-t bg-sky-500"
-                        style={{ height: `${b.orders}%` }}
-                      />
+              {chartBars.length === 0 ? (
+                <div className="mt-5 flex h-44 items-center justify-center rounded-xl border border-dashed text-sm text-slate-500">
+                  No store sales recorded yet.
+                </div>
+              ) : (
+                <div className="mt-5 flex h-44 items-end justify-between gap-3 border-b pb-3">
+                  {chartBars.map((b, idx) => (
+                    <div
+                      key={`${b.label}-${idx}`}
+                      className="flex flex-1 flex-col items-center gap-1"
+                    >
+                      <div className="flex h-36 w-full items-end justify-center gap-1">
+                        <div
+                          className="w-3 rounded-t bg-emerald-600"
+                          style={{ height: `${b.sales}%` }}
+                          title={`${b.label}: ${formatPrice(b.revenue)} revenue`}
+                        />
+                        <div
+                          className="w-3 rounded-t bg-sky-500"
+                          style={{ height: `${b.orders}%` }}
+                          title={`${b.label}: ${b.unitsSold} units sold`}
+                        />
+                      </div>
+                      <span className="text-[11px] text-slate-500">{b.label}</span>
                     </div>
-                    <span className="text-[11px] text-slate-500">{b.label}</span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-[#e7f7ec] to-[#d2f0dc] p-5">
