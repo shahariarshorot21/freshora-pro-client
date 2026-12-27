@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, ShieldCheck, ShoppingBag, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -19,7 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Cart } from "@/types";
 
-type Provider = "stripe" | "sslcommerz";
+type Provider = "cod" | "stripe" | "sslcommerz";
 
 type CheckoutDraft = {
   selectedIds?: string[];
@@ -39,6 +40,7 @@ type DemoCheckoutState = {
 };
 
 const PROVIDER_LABELS: Record<Provider, string> = {
+  cod: "Cash on Delivery",
   sslcommerz: "SSLCommerz",
   stripe: "Stripe",
 };
@@ -55,6 +57,7 @@ function getLocalDate() {
 
 export default function CustomerCheckoutPage() {
   const { clear, refresh } = useCart();
+  const router = useRouter();
 
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [draft, setDraft] = useState<CheckoutDraft>({});
@@ -84,7 +87,8 @@ export default function CustomerCheckoutPage() {
 
         setCart(cartRes.data || EMPTY_CART);
         const available = (providerRes.data?.providers || []).filter(
-          (item): item is Provider => item === "stripe" || item === "sslcommerz",
+          (item): item is Provider =>
+            item === "cod" || item === "stripe" || item === "sslcommerz",
         );
         setProviders(available);
         if (available.length > 0) setProvider(available[0]);
@@ -138,7 +142,7 @@ export default function CustomerCheckoutPage() {
     }
 
     if (!provider || !providers.includes(provider)) {
-      toast.error("No payment gateway is configured.");
+      toast.error("Please choose a payment method.");
       return;
     }
 
@@ -174,18 +178,29 @@ export default function CustomerCheckoutPage() {
 
       const checkoutUrl = response.data?.checkoutUrl;
       if (typeof checkoutUrl !== "string" || !checkoutUrl.trim()) {
-        throw new Error("The payment gateway did not return a checkout URL.");
+        throw new Error("The server did not return a checkout destination.");
       }
 
       const serverOrder = response.data?.order as { orderNumber?: string; total?: number } | undefined;
-      const itemSummary =
-        selectedItems.length === 1
-          ? selectedItems[0].name
-          : `${selectedItems[0]?.name || "Items"} + ${selectedItems.length - 1} more`;
 
       window.sessionStorage.removeItem(STORAGE_KEYS.checkoutDraft);
       clear();
       await refresh();
+
+      if (provider === "cod") {
+        toast.success(
+          serverOrder?.orderNumber
+            ? `Order #${serverOrder.orderNumber} placed. Pay on delivery.`
+            : "Order placed. Pay on delivery."
+        );
+        router.push("/dashboard/customer/orders");
+        return;
+      }
+
+      const itemSummary =
+        selectedItems.length === 1
+          ? selectedItems[0].name
+          : `${selectedItems[0]?.name || "Items"} + ${selectedItems.length - 1} more`;
 
       // Open the demo checkout confirmation screen before redirecting to Stripe/gateway.
       setDemoModal({
@@ -196,7 +211,7 @@ export default function CustomerCheckoutPage() {
         itemSummary,
       });
     } catch (err) {
-      toast.error(getErrorMessage(err, "Could not start payment."));
+      toast.error(getErrorMessage(err, "Could not place your order."));
     } finally {
       setSubmitting(false);
     }
@@ -224,7 +239,7 @@ export default function CustomerCheckoutPage() {
           </h1>
 
           <p className="text-xs text-slate-500">
-            Review your delivery details and continue to the secure payment gateway.
+            Review your delivery details and choose how you would like to pay.
           </p>
         </div>
 
@@ -326,14 +341,14 @@ export default function CustomerCheckoutPage() {
               </div>
 
               <div className="space-y-2 border-t pt-4">
-                <Label>Payment gateway</Label>
+                <Label>Payment method</Label>
 
                 {providers.length === 0 ? (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                    No payment gateway is currently configured. Please contact support before placing an order.
+                    No payment method is currently available. Please contact support before placing an order.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     {providers.map((item) => (
                       <button
                         key={item}
@@ -361,12 +376,16 @@ export default function CustomerCheckoutPage() {
               >
                 {submitting
                   ? "Creating order..."
-                  : `Order Now · ${formatPrice(total)}`}
+                  : provider === "cod"
+                    ? `Place Order · ${formatPrice(total)}`
+                    : `Order Now · ${formatPrice(total)}`}
               </Button>
 
               <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-                Review demo checkout first, then continue to {provider ? PROVIDER_LABELS[provider] : "payment"}.
+                {provider === "cod"
+                  ? "Pay cash to the courier when your groceries arrive."
+                  : `Review demo checkout first, then continue to ${provider ? PROVIDER_LABELS[provider] : "payment"}.`}
               </p>
             </form>
 

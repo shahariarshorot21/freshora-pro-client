@@ -32,7 +32,7 @@ export const orderService = {
     deliveryAddress: Record<string, unknown>;
     contactPhone?: string;
     note?: string;
-    paymentProvider: "stripe" | "sslcommerz";
+    paymentProvider: "cod" | "stripe" | "sslcommerz";
     productIds?: string[];
   }) =>
     api.post<
@@ -83,7 +83,7 @@ export const orderService = {
     ),
 
   paymentProviders: () =>
-    api.get<ApiResponse<{ providers: Array<"stripe" | "sslcommerz"> }>>(
+    api.get<ApiResponse<{ providers: Array<"cod" | "stripe" | "sslcommerz"> }>>(
       "/payments/providers"
     ),
 
