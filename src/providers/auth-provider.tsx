@@ -32,7 +32,7 @@ type AuthContextValue = {
     phone?: string;
   }) => Promise<void>;
   googleLogin: (idToken: string, redirect?: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   hasRole: (...roles: string[]) => boolean;
 };
@@ -175,7 +175,13 @@ export function AuthProvider({
     router.push(redirect || roleHome(signedInUser.role));
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await authService.logout();
+    } catch {
+      // Clear local session even if the backend session is already expired.
+    }
+
     storage.clearTokens();
     setUser(null);
 

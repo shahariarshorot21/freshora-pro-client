@@ -8,6 +8,22 @@ export const authService = {
     api.post<ApiResponse<AuthPayload>>("/auth/login", data, { auth: false }),
   google: (idToken: string) =>
     api.post<ApiResponse<AuthPayload>>("/auth/google", { idToken }, { auth: false }),
+  logout: () =>
+    api.post<ApiResponse<{ success: boolean }>>("/auth/logout", undefined, {
+      credentials: "include",
+    }),
+  forgotPassword: (email: string) =>
+    api.post<ApiResponse<{ devResetUrl?: string } | null>>(
+      "/auth/forgot-password",
+      { email },
+      { auth: false }
+    ),
+  resetPassword: (token: string, password: string) =>
+    api.post<ApiResponse<{ success: boolean }>>(
+      "/auth/reset-password",
+      { token, password },
+      { auth: false }
+    ),
   me: () => api.get<ApiResponse<User>>("/auth/me"),
   updateProfile: (data: Partial<User> & { avatar?: string }) => api.patch<ApiResponse<User>>("/auth/me", data),
   listUsers: () => api.get<ApiResponse<User[]>>("/auth/users"),

@@ -142,17 +142,12 @@ function LoginPageInner() {
                     Password
                   </Label>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      toast.info(
-                        "Password reset is handled by the backend. Please contact support or use your admin-configured reset flow."
-                      )
-                    }
+                  <Link
+                    href="/forgot-password"
                     className="text-xs font-medium text-primary hover:underline"
                   >
                     Forgot password?
-                  </button>
+                  </Link>
                 </div>
 
                 <div className="relative">

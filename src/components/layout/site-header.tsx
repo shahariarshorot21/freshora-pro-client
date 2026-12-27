@@ -46,9 +46,7 @@ export function SiteHeader() {
       : []),
   ];
 
-  const cartHref = user
-    ? "/dashboard/customer/cart"
-    : "/cart";
+  const cartHref = "/dashboard/customer/cart";
 
   const avatarUrl = user?.avatar?.url || user?.image || "";
 
