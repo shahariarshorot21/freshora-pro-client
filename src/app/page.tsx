@@ -21,7 +21,7 @@ import { ProductCard } from "@/components/products/product-card";
 import { ProductGridSkeleton } from "@/components/shared/loading";
 import { catalogService } from "@/services/catalog.service";
 import { formatPrice, productImage } from "@/lib/utils";
-import type { Category, Product } from "@/types";
+import type { Category, Product, Store } from "@/types";
 
 const slides = [
   {
@@ -57,8 +57,11 @@ const HERO_FADE_MS = 2500;
 
 export default function HomePage() {
   const [slide, setSlide] = useState(0);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [featured, setFeatured] = useState<Product[]>([]);
+  const [offers, setOffers] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [stores, setStores] = useState<Store[]>([]);
+  const [catalogCounts, setCatalogCounts] = useState({ products: 0, categories: 0, stores: 0 });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -69,25 +72,31 @@ export default function HomePage() {
   useEffect(() => {
     (async () => {
       try {
-        const [pRes, cRes] = await Promise.all([
-          catalogService.products({ limit: 6, page: 1 }),
+        const [featuredRes, offersRes, cRes, sRes] = await Promise.all([
+          catalogService.products({ isFeatured: "true", limit: 6, page: 1 }),
+          catalogService.products({ onSale: "true", limit: 4, page: 1 }),
           catalogService.categories({ limit: 8, page: 1 }),
+          catalogService.stores({ limit: 4, page: 1 }),
         ]);
-        setProducts(pRes.data || []);
+        setFeatured(featuredRes.data || []);
+        setOffers(offersRes.data || []);
         setCategories(cRes.data || []);
+        setStores(sRes.data || []);
+        setCatalogCounts({
+          products: Number(offersRes.meta?.total ?? featuredRes.meta?.total ?? 0),
+          categories: Number(cRes.meta?.total ?? cRes.data?.length ?? 0),
+          stores: Number(sRes.meta?.total ?? sRes.data?.length ?? 0),
+        });
       } catch {
-        setProducts([]);
+        setFeatured([]);
+        setOffers([]);
         setCategories([]);
+        setStores([]);
       } finally {
         setLoading(false);
       }
     })();
   }, []);
-
-  const offers = products
-    .filter((p) => p.compareAtPrice && p.compareAtPrice > p.price)
-    .slice(0, 4);
-  const featured = products.slice(0, 6);
 
   return (
     <div>
@@ -127,18 +136,24 @@ export default function HomePage() {
                 </div>
                 <div className="mt-10 flex items-center gap-6 text-sm text-muted-foreground">
                   <div>
-                    <p className="font-display text-2xl font-bold text-foreground">5k+</p>
-                    <p>Happy shoppers</p>
+                    <p className="font-display text-2xl font-bold text-foreground">
+                      {loading ? "—" : catalogCounts.stores}
+                    </p>
+                    <p>Local stores</p>
                   </div>
                   <div className="h-10 w-px bg-border" />
                   <div>
-                    <p className="font-display text-2xl font-bold text-foreground">Fast</p>
-                    <p>Doorstep delivery</p>
+                    <p className="font-display text-2xl font-bold text-foreground">
+                      {loading ? "—" : catalogCounts.products}
+                    </p>
+                    <p>Fresh products</p>
                   </div>
                   <div className="h-10 w-px bg-border" />
                   <div>
-                    <p className="font-display text-2xl font-bold text-foreground">Fresh</p>
-                    <p>Quality picks</p>
+                    <p className="font-display text-2xl font-bold text-foreground">
+                      {loading ? "—" : catalogCounts.categories}
+                    </p>
+                    <p>Categories</p>
                   </div>
                 </div>
               </div>
@@ -340,11 +355,17 @@ export default function HomePage() {
               <ProductGridSkeleton count={6} />
             ) : (
               <>
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  {featured.map((p) => (
-                    <ProductCard key={p._id} product={p} />
-                  ))}
-                </div>
+                {featured.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+                    No featured products right now. Browse the full menu for fresh picks.
+                  </div>
+                ) : (
+                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {featured.map((p) => (
+                      <ProductCard key={p._id} product={p} />
+                    ))}
+                  </div>
+                )}
                 <div className="mt-8 flex justify-center">
                   <Button size="lg" asChild>
                     <Link href="/shop">
@@ -395,33 +416,39 @@ export default function HomePage() {
               </Button>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              {(offers.length ? offers : featured.slice(0, 4)).map((p) => (
-                <Link
-                  key={p._id}
-                  href={`/products/${p._id}`}
-                  className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur transition hover:bg-white/10"
-                >
-                  <div className="relative mb-3 aspect-square overflow-hidden rounded-xl bg-white/10">
-                    <Image
-                      src={productImage(p)}
-                      alt={p.name}
-                      fill
-                      className="object-cover"
-                    />
-                  </div>
-                  <p className="line-clamp-1 font-medium">{p.name}</p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="font-semibold text-lime-300">
-                      {formatPrice(p.price)}
-                    </span>
-                    {p.compareAtPrice && p.compareAtPrice > p.price && (
-                      <span className="text-xs text-white/50 line-through">
-                        {formatPrice(p.compareAtPrice)}
+              {offers.length === 0 ? (
+                <div className="col-span-full flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed border-white/20 text-sm text-white/70">
+                  No special offers right now — check back soon or browse the full menu.
+                </div>
+              ) : (
+                offers.map((p) => (
+                  <Link
+                    key={p._id}
+                    href={`/products/${p._id}`}
+                    className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur transition hover:bg-white/10"
+                  >
+                    <div className="relative mb-3 aspect-square overflow-hidden rounded-xl bg-white/10">
+                      <Image
+                        src={productImage(p)}
+                        alt={p.name}
+                        fill
+                        className="object-cover"
+                      />
+                    </div>
+                    <p className="line-clamp-1 font-medium">{p.name}</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="font-semibold text-lime-300">
+                        {formatPrice(p.price)}
                       </span>
-                    )}
-                  </div>
-                </Link>
-              ))}
+                      {p.compareAtPrice && p.compareAtPrice > p.price && (
+                        <span className="text-xs text-white/50 line-through">
+                          {formatPrice(p.compareAtPrice)}
+                        </span>
+                      )}
+                    </div>
+                  </Link>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -477,40 +504,38 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Testimonials / CTA */}
+      {/* Local stores / CTA */}
       <section className="section-pad bg-[#f7faf6] dark:bg-[#121a16]">
         <div className="container-shell grid gap-10 lg:grid-cols-2 lg:items-center">
           <div>
             <SectionHeading
-              eyebrow="What Customers Say"
-              title="Loved by busy households"
-              description="FresHora helps families shop smarter and eat fresher every day."
+              eyebrow="Shop Local"
+              title="Fresh picks from verified stores"
+              description="Every product comes from an active FresHora partner store in your area."
             />
-            <div className="mt-8 space-y-4">
-              {[
-                {
-                  name: "Amina Rahman",
-                  text: "The produce is always fresh and the delivery is on time. FresHora made my weekly shopping so much easier.",
-                },
-                {
-                  name: "Tanvir Hasan",
-                  text: "I love the clean interface and quick checkout. The offers are genuinely useful for everyday groceries.",
-                },
-              ].map((t) => (
-                <Card key={t.name} className="border-border/70">
-                  <CardContent className="p-5">
-                    <div className="mb-2 flex text-amber-400">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <Star key={i} className="h-4 w-4 fill-current" />
-                      ))}
-                    </div>
-                    <p className="text-sm leading-6 text-muted-foreground">
-                      “{t.text}”
-                    </p>
-                    <p className="mt-3 font-semibold text-foreground">{t.name}</p>
+            <div className="mt-8 space-y-3">
+              {stores.length === 0 ? (
+                <Card className="border-border/70">
+                  <CardContent className="p-5 text-sm text-muted-foreground">
+                    Stores will appear here as soon as they are approved.
                   </CardContent>
                 </Card>
-              ))}
+              ) : (
+                stores.map((store) => (
+                  <Link
+                    key={store._id}
+                    href={`/shop?store=${store._id}`}
+                    className="block rounded-2xl border border-border/70 bg-card p-4 transition hover:border-primary/50 hover:shadow-sm"
+                  >
+                    <p className="font-semibold text-foreground">{store.name}</p>
+                    {store.description && (
+                      <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                        {store.description}
+                      </p>
+                    )}
+                  </Link>
+                ))
+              )}
             </div>
           </div>
           <div className="relative overflow-hidden rounded-[2rem] bg-primary p-8 text-white dark:bg-[#1a4a32] md:p-10">
