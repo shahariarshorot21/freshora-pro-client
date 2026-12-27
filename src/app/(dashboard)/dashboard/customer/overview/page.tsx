@@ -18,7 +18,7 @@ import {
 } from "@/components/dashboard/dashboard-shell";
 import { GroceryAssistantPanel } from "@/components/ai/grocery-assistant-panel";
 import { useAuth } from "@/providers/auth-provider";
-import { orderService } from "@/services/order.service";
+import { dashboardService } from "@/services/dashboard.service";
 import type { Order } from "@/types";
 import { formatDate, formatPrice } from "@/lib/utils";
 
@@ -28,10 +28,28 @@ type OrderWithStore = Order & {
   storeName?: string;
 };
 
+type CustomerDashboard = {
+  ordersByStatus?: Record<string, number>;
+  spending?: { totalSpent?: number; orders?: number };
+  savedAddresses?: number;
+  transactions?: number;
+  recentOrders?: OrderWithStore[];
+};
+
+const ACTIVE_STATUSES = [
+  "pending",
+  "confirmed",
+  "processing",
+  "ready_for_delivery",
+  "out_for_delivery",
+  "preparing",
+];
+
 export default function CustomerOverviewPage() {
   const { user } = useAuth();
-  const [orders, setOrders] = useState<OrderWithStore[]>([]);
+  const [data, setData] = useState<CustomerDashboard>({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [filter, setFilter] = useState<StatFilter>("all");
 
   useEffect(() => {
@@ -39,13 +57,16 @@ export default function CustomerOverviewPage() {
 
     (async () => {
       try {
-        const res = await orderService.listOrders();
-
+        const res = await dashboardService.customer();
         if (active) {
-          setOrders((res.data || []) as OrderWithStore[]);
+          setData((res.data || {}) as CustomerDashboard);
+          setError("");
         }
       } catch {
-        if (active) setOrders([]);
+        if (active) {
+          setData({});
+          setError("We could not load your dashboard right now. Please try again.");
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -56,36 +77,23 @@ export default function CustomerOverviewPage() {
     };
   }, []);
 
+  const orders = useMemo(() => data.recentOrders || [], [data.recentOrders]);
+  const byStatus = useMemo(() => data.ordersByStatus || {}, [data.ordersByStatus]);
+
   const stats = useMemo(() => {
-    const total = orders.length;
-
-    const pending = orders.filter((o) =>
-      ["pending", "processing"].includes(
-        (o.status || "").toLowerCase()
-      )
-    ).length;
-
-    const completed = orders.filter((o) =>
-      ["delivered", "completed"].includes(
-        (o.status || "").toLowerCase()
-      )
-    ).length;
-
-    const cancelled = orders.filter((o) =>
-      ["cancelled", "canceled"].includes(
-        (o.status || "").toLowerCase()
-      )
-    ).length;
-
+    const total = Object.values(byStatus).reduce((sum, count) => sum + Number(count || 0), 0);
+    const pending = ACTIVE_STATUSES.reduce((sum, status) => sum + Number(byStatus[status] || 0), 0);
+    const completed = Number(byStatus.delivered || 0);
+    const cancelled = Number(byStatus.cancelled || 0);
     return { total, pending, completed, cancelled };
-  }, [orders]);
+  }, [byStatus]);
 
   const visibleOrders = useMemo(() => {
-    const list = orders.filter((o) => {
+    return orders.filter((o) => {
       const st = (o.status || "").toLowerCase();
 
       if (filter === "pending") {
-        return ["pending", "processing"].includes(st);
+        return ACTIVE_STATUSES.includes(st);
       }
 
       if (filter === "completed") {
@@ -98,8 +106,6 @@ export default function CustomerOverviewPage() {
 
       return true;
     });
-
-    return list.slice(0, 5);
   }, [orders, filter]);
 
   return (
@@ -220,6 +226,10 @@ export default function CustomerOverviewPage() {
 
               {loading ? (
                 <p className="text-sm text-slate-500">Loading orders...</p>
+              ) : error ? (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                  {error}
+                </div>
               ) : visibleOrders.length === 0 ? (
                 <div className="rounded-xl border border-dashed p-6 text-center text-sm text-slate-500">
                   No orders in this category yet.{" "}
@@ -281,24 +291,24 @@ export default function CustomerOverviewPage() {
             <div className="grid gap-4 md:grid-cols-2">
               <div className="flex flex-col justify-between rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-[#e7f7ec] to-[#d2f0dc] p-5">
                 <div>
-                  <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                    Special Offer
+                  <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                    Your Spending
                   </span>
 
                   <h3 className="mt-2.5 font-display text-2xl font-bold text-slate-900">
-                    Up to 30% OFF
+                    {formatPrice(data.spending?.totalSpent ?? 0)}
                   </h3>
 
                   <p className="mt-1 text-xs text-slate-700">
-                    On Fresh Vegetables &amp; Fruits
+                    Across {data.spending?.orders ?? 0} recognized orders · {data.savedAddresses ?? 0} saved addresses
                   </p>
                 </div>
 
                 <Link
-                  href="/shop"
+                  href="/shop?onSale=true"
                   className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-full bg-[#16a34a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#15803d]"
                 >
-                  Shop Now →
+                  Browse Offers →
                 </Link>
               </div>
 
