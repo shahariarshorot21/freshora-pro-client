@@ -10,7 +10,19 @@ import type { Order } from "@/types";
 import { formatDate, formatPrice, getErrorMessage } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
-const FILTERS = ["all", "pending", "confirmed", "processing", "shipped", "delivered", "cancelled"] as const;
+const FILTERS = [
+  "all",
+  "pending",
+  "confirmed",
+  "processing",
+  "preparing",
+  "ready_for_delivery",
+  "out_for_delivery",
+  "delivered",
+  "cancelled",
+] as const;
+
+const CANCELLABLE = ["pending", "confirmed", "processing", "preparing"];
 
 type OrderWithTotal = Order & { total?: number; totalAmount?: number; storeName?: string };
 
@@ -29,6 +41,7 @@ function extractOrders(response: unknown): OrderWithTotal[] {
 export default function CustomerOrdersPage() {
   const [orders, setOrders] = useState<OrderWithTotal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -37,8 +50,11 @@ export default function CustomerOrdersPage() {
       setLoading(true);
       const response = await orderService.listOrders();
       setOrders(extractOrders(response));
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Could not load orders."));
+      setError("");
+    } catch (loadError) {
+      const message = getErrorMessage(loadError, "Could not load orders.");
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -80,12 +96,17 @@ export default function CustomerOrdersPage() {
               onClick={() => setFilter(item)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize ${filter === item ? "bg-[#16a34a] text-white" : "border bg-white text-slate-600 hover:bg-slate-50"}`}
             >
-              {item}
+              {item.replace(/_/g, " ")}
             </button>
           ))}
         </div>
 
         <div className="rounded-2xl border bg-white p-5">
+          {error && (
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              {error}
+            </div>
+          )}
           {loading ? (
             <p className="text-sm text-slate-500">Loading your orders...</p>
           ) : filtered.length === 0 ? (
@@ -97,8 +118,9 @@ export default function CustomerOrdersPage() {
             <div className="space-y-3">
               {filtered.map((order) => {
                 const status = (order.status || "pending").toLowerCase();
-                const canCancel = ["pending", "confirmed", "processing"].includes(status);
+                const canCancel = CANCELLABLE.includes(status);
                 const amount = order.total ?? order.totalAmount ?? 0;
+                const paymentMethod = order.paymentProvider === "cod" ? "Cash on Delivery" : order.paymentProvider;
                 const isOpen = expandedId === order._id;
                 const items = Array.isArray(order.items) ? order.items : [];
                 return (
@@ -114,7 +136,8 @@ export default function CustomerOrdersPage() {
                         <div className="text-right">
                           <p className="font-bold text-slate-900">{formatPrice(amount)}</p>
                           <p className="text-xs font-medium capitalize text-emerald-700">
-                            Payment: {order.paymentStatus || "pending"} • {status}
+                            {paymentMethod ? `${paymentMethod} • ` : ""}
+                            Payment: {order.paymentStatus || "pending"} • {status.replace(/_/g, " ")}
                           </p>
                         </div>
                         <Button type="button" variant="outline" size="sm" onClick={() => setExpandedId(isOpen ? null : order._id)}>
@@ -154,7 +177,8 @@ export default function CustomerOrdersPage() {
                           <p><span className="font-medium text-slate-800">Order ID:</span> {order.orderNumber || order._id}</p>
                           <p><span className="font-medium text-slate-800">Placed:</span> {formatDate(order.createdAt)}</p>
                           <p><span className="font-medium text-slate-800">Payment:</span> <span className="capitalize">{order.paymentStatus || "pending"}</span></p>
-                          <p><span className="font-medium text-slate-800">Status:</span> <span className="capitalize">{status}</span></p>
+                          <p><span className="font-medium text-slate-800">Status:</span> <span className="capitalize">{status.replace(/_/g, " ")}</span></p>
+                          {paymentMethod && <p><span className="font-medium text-slate-800">Payment method:</span> {paymentMethod}</p>}
                           {order.contactPhone && <p><span className="font-medium text-slate-800">Contact:</span> {order.contactPhone}</p>}
                           {typeof order.deliveryFee === 'number' && <p><span className="font-medium text-slate-800">Delivery fee:</span> {formatPrice(order.deliveryFee)}</p>}
                         </div>
