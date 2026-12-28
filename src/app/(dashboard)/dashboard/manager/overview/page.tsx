@@ -383,7 +383,7 @@ export default function ManagerOverviewPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {products.slice(0, 5).map((p) => {
+                      {products.slice(0, 6).map((p) => {
                         const avail = Math.max(
                           0,
                           p.stock - (p.reservedStock ?? 0),
