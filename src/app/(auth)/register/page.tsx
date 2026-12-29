@@ -9,6 +9,7 @@ import { ProductCard } from "@/components/products/product-card";
 import { ProductGridSkeleton } from "@/components/shared/loading";
 import { EmptyState } from "@/components/shared/empty-state";
 import { catalogService } from "@/services/catalog.service";
+import { GoogleSignInButton } from "@/components/shared/google-sign-in-button";
 import type { Category, Product, Store } from "@/types";
 
 function ShopPageInner() {
@@ -159,6 +160,10 @@ function ShopPageInner() {
 
   return (
     <div className="container-shell py-10">
+      <div className="mb-6 max-w-sm">
+        <GoogleSignInButton />
+      </div>
+
       <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-primary">

@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { authService } from "@/services/auth.service";
+import { betterAuthClient } from "@/lib/better-auth-client";
 import { storage } from "@/lib/storage";
 import type { User } from "@/types";
 
@@ -32,6 +33,7 @@ type AuthContextValue = {
     phone?: string;
   }) => Promise<void>;
   googleLogin: (idToken: string, redirect?: string) => Promise<void>;
+  completeSocialLogin: (socialUser: User, redirect?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   hasRole: (...roles: string[]) => boolean;
@@ -72,6 +74,22 @@ export function AuthProvider({
     const token = storage.getToken();
 
     if (!token) {
+      try {
+        const session = await betterAuthClient.getSession();
+
+        if (session.data?.session && session.data.user) {
+          const response = await authService.me();
+
+          if (response.data) {
+            setUser(normalizeUser(response.data));
+            setLoading(false);
+            return;
+          }
+        }
+      } catch (error) {
+        console.error("Better Auth session verification failed:", error);
+      }
+
       setUser(null);
       setLoading(false);
       return;
@@ -175,6 +193,17 @@ export function AuthProvider({
     router.push(redirect || roleHome(signedInUser.role));
   };
 
+  const completeSocialLogin = async (socialUser: User, redirect?: string) => {
+    const authenticatedUser = normalizeUser(socialUser);
+
+    setUser(authenticatedUser);
+    setLoading(false);
+
+    toast.success("Welcome back to FresHora!");
+
+    router.replace(redirect || roleHome(authenticatedUser.role));
+  };
+
   const logout = async () => {
     try {
       await authService.logout();
@@ -202,6 +231,7 @@ export function AuthProvider({
         login,
         register,
         googleLogin,
+        completeSocialLogin,
         logout,
         refreshUser,
         hasRole,

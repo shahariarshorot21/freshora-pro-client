@@ -217,23 +217,8 @@ function LoginPageInner() {
               <div className="h-px flex-1 bg-border" />
             </div>
 
-            {/* Google Login */}
-            {process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ? (
-              <GoogleSignInButton redirect={redirect} />
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={() =>
-                  toast.info(
-                    "Google sign-in requires NEXT_PUBLIC_GOOGLE_CLIENT_ID to be configured. Use email/password for now."
-                  )
-                }
-              >
-                Continue with Google
-              </Button>
-            )}
+            {/* Google Login (Better Auth) */}
+            <GoogleSignInButton redirect={redirect} />
 
             {/* Register Link */}
             <p className="mt-6 text-center text-sm text-muted-foreground">
