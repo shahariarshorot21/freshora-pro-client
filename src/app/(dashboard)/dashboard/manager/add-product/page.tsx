@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { DashboardShell, managerLinks } from "@/components/dashboard/dashboard-shell";
@@ -14,6 +14,22 @@ import { Label } from "@/components/ui/label";
 
 type StoreRow = Store & { _id: string };
 
+const LOCATION_SUFFIX = /\s*\(([^()]*)\)\s*$/;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+function splitDescription(raw?: string) {
+  const text = raw || "";
+  const match = text.match(LOCATION_SUFFIX);
+  return match
+    ? { description: text.slice(0, match.index).trim(), location: match[1].trim() }
+    : { description: text, location: "" };
+}
+
+function defaultSku() {
+  return `MGR-${Date.now().toString(36).toUpperCase()}`;
+}
+
 function AddProductInner() {
   const router = useRouter();
   const search = useSearchParams();
@@ -23,10 +39,16 @@ function AddProductInner() {
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [initialImageUrl, setInitialImageUrl] = useState("");
+  const [existingImageUrls, setExistingImageUrls] = useState<string[]>([]);
+  const submitting = useRef(false);
   const [form, setForm] = useState({
     name: "",
+    sku: defaultSku(),
     description: "",
     price: "",
+    compareAtPrice: "",
+    lowStockThreshold: "5",
     location: "",
     imageUrl: "",
     categoryId: "",
@@ -69,12 +91,20 @@ function AddProductInner() {
           const pRes = await api.get<ApiResponse<Product>>(`/products/${editId}`);
           const p = pRes.data;
           if (p) {
+            const parsed = splitDescription(p.description);
+            const urls = (p.images || []).map((image) => image.url).filter(Boolean);
+            const firstUrl = urls[0] || "";
+            setInitialImageUrl(firstUrl);
+            setExistingImageUrls(urls);
             setForm({
               name: p.name || "",
-              description: p.description || "",
+              sku: p.sku || "",
+              description: parsed.description,
               price: String(p.price ?? ""),
-              location: defaultLoc,
-              imageUrl: p.images?.[0]?.url || "",
+              compareAtPrice: p.compareAtPrice != null ? String(p.compareAtPrice) : "",
+              lowStockThreshold: p.lowStockThreshold != null ? String(p.lowStockThreshold) : "5",
+              location: parsed.location || defaultLoc,
+              imageUrl: firstUrl,
               categoryId: typeof p.categoryId === "string" ? p.categoryId : p.categoryId?._id || "",
               storeId: typeof p.storeId === "string" ? p.storeId : p.storeId?._id || defaultStore?._id || "",
               stock: String(p.stock ?? 50),
@@ -94,65 +124,137 @@ function AddProductInner() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
-    if (!form.categoryId) {
+    if (loading || submitting.current) return;
+
+    const name = form.name.trim();
+    const sku = form.sku.trim().toUpperCase();
+    const unit = form.unit.trim();
+    const price = Number(form.price);
+    const stock = Number(form.stock);
+    const compareAtPrice = form.compareAtPrice.trim()
+      ? Number(form.compareAtPrice)
+      : undefined;
+    const lowStockThreshold = form.lowStockThreshold.trim()
+      ? Number(form.lowStockThreshold)
+      : undefined;
+    const trimmedUrl = form.imageUrl.trim();
+
+    if (name.length < 2 || name.length > 150) {
+      toast.error("Item name must be between 2 and 150 characters.");
+      return;
+    }
+    if (sku.length < 2 || sku.length > 50) {
+      toast.error("SKU must be between 2 and 50 characters.");
+      return;
+    }
+    if (!form.storeId || !stores.some((s) => s._id === form.storeId)) {
+      toast.error("Please select one of your stores.");
+      return;
+    }
+    if (!form.categoryId || !categories.some((c) => c._id === form.categoryId)) {
       toast.error("Please select a category.");
       return;
     }
-    const price = Number(form.price);
-    const stock = Number(form.stock || 50);
     if (!Number.isFinite(price) || price <= 0) {
       toast.error("Price must be greater than zero.");
+      return;
+    }
+    if (compareAtPrice !== undefined && (!Number.isFinite(compareAtPrice) || compareAtPrice <= price)) {
+      toast.error("Compare-at price must be greater than the selling price.");
       return;
     }
     if (!Number.isInteger(stock) || stock < 0) {
       toast.error("Stock must be a non-negative whole number.");
       return;
     }
+    if (lowStockThreshold !== undefined && (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0)) {
+      toast.error("Low stock threshold must be a non-negative whole number.");
+      return;
+    }
+    if (!unit || unit.length > 30) {
+      toast.error("Unit is required (maximum 30 characters).");
+      return;
+    }
+    if (trimmedUrl) {
+      try {
+        const parsedUrl = new URL(trimmedUrl);
+        if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+          toast.error("Image URL must start with http:// or https://.");
+          return;
+        }
+      } catch {
+        toast.error("Please enter a valid image URL.");
+        return;
+      }
+    }
+    if (imageFile) {
+      if (!ALLOWED_IMAGE_TYPES.includes(imageFile.type)) {
+        toast.error("Image must be JPEG, PNG, or WebP.");
+        return;
+      }
+      if (imageFile.size > MAX_IMAGE_BYTES) {
+        toast.error("Image must be smaller than 5 MB.");
+        return;
+      }
+    }
 
-    const trimmedUrl = form.imageUrl.trim();
-    const imageUrls =
-      trimmedUrl && /^https?:\/\//i.test(trimmedUrl) ? [trimmedUrl] : undefined;
+    const cleanDescription = form.description.trim().replace(LOCATION_SUFFIX, "").trim();
+    const description = form.location.trim()
+      ? `${cleanDescription} (${form.location.trim()})`.trim()
+      : cleanDescription || undefined;
+
+    const payload: Record<string, unknown> = {
+      name,
+      sku,
+      description,
+      price,
+      stock,
+      unit,
+      lowStockThreshold,
+      categoryId: form.categoryId,
+      storeId: form.storeId,
+      isActive: form.isActive,
+    };
+    if (compareAtPrice !== undefined) payload.compareAtPrice = compareAtPrice;
+
+    if (trimmedUrl) {
+      if (!editId) {
+        payload.imageUrls = [trimmedUrl];
+      } else if (trimmedUrl !== initialImageUrl) {
+        payload.imageUrls = [trimmedUrl, ...existingImageUrls.filter((url) => url !== trimmedUrl)];
+      }
+    }
+
+    submitting.current = true;
+    setLoading(true);
 
     try {
-      setLoading(true);
-      const payload: Record<string, unknown> = {
-        name: form.name.trim(),
-        description: form.location.trim()
-          ? `${form.description.trim()} (${form.location.trim()})`.trim()
-          : form.description.trim() || undefined,
-        price,
-        stock,
-        unit: form.unit.trim() || "kg",
-        categoryId: form.categoryId,
-        isActive: form.isActive,
-      };
-      if (form.storeId) payload.storeId = form.storeId;
-      if (imageUrls) payload.imageUrls = imageUrls;
-      if (!editId) {
-        payload.sku = `MGR-${Date.now().toString(36).toUpperCase()}`;
-      }
-
-      let productId = editId;
+      let productId = editId || null;
       if (editId) {
         await api.patch(`/products/${editId}`, payload);
       } else {
         const res = await api.post<ApiResponse<Product>>("/products", payload);
-        productId = (res.data as Product | undefined)?._id || null;
+        productId = res.data?._id || null;
       }
 
       if (productId && imageFile) {
-        await catalogService.uploadProductImages(productId, [imageFile]);
+        try {
+          await catalogService.uploadProductImages(productId, [imageFile]);
+        } catch (uploadError) {
+          toast.warning(
+            `Product saved, but the image upload failed: ${getErrorMessage(uploadError, "Cloudinary is not configured.")}`
+          );
+        }
       }
 
-      toast.success(
-        editId ? "Product updated." : "Submitted for admin approval."
-      );
+      toast.success(editId ? "Product updated." : "Submitted for admin approval.");
+      window.dispatchEvent(new Event("freshora:products-updated"));
       router.push("/dashboard/manager/store");
       router.refresh();
     } catch (error) {
       toast.error(getErrorMessage(error, "Could not save product."));
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -184,6 +286,21 @@ function AddProductInner() {
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   required
+                  minLength={2}
+                  maxLength={150}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="sku">SKU</Label>
+                <Input
+                  id="sku"
+                  placeholder="MGR-ABC123"
+                  value={form.sku}
+                  onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                  required
+                  minLength={2}
+                  maxLength={50}
                 />
               </div>
 
@@ -220,6 +337,69 @@ function AddProductInner() {
               </div>
 
               <div className="space-y-1.5">
+                <Label htmlFor="compareAtPrice">Compare-at price (optional discount)</Label>
+                <Input
+                  id="compareAtPrice"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  placeholder="15.99"
+                  value={form.compareAtPrice}
+                  onChange={(e) => setForm({ ...form, compareAtPrice: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="stock">Stock quantity</Label>
+                <Input
+                  id="stock"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.stock}
+                  onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="unit">Unit</Label>
+                <Input
+                  id="unit"
+                  placeholder="kg, pcs, pack..."
+                  value={form.unit}
+                  onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                  required
+                  maxLength={30}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="lowStockThreshold">Low stock alert threshold</Label>
+                <Input
+                  id="lowStockThreshold"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.lowStockThreshold}
+                  onChange={(e) => setForm({ ...form, lowStockThreshold: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="isActive">Availability</Label>
+                <select
+                  id="isActive"
+                  value={form.isActive ? "true" : "false"}
+                  onChange={(e) => setForm({ ...form, isActive: e.target.value === "true" })}
+                  className="h-10 w-full rounded-lg border px-3 text-sm"
+                >
+                  <option value="true">Available</option>
+                  <option value="false">Unavailable</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
                 <Label htmlFor="location">Location (Area / City)</Label>
                 <Input
                   id="location"
@@ -237,6 +417,7 @@ function AddProductInner() {
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   className="min-h-24 w-full rounded-lg border px-3 py-2 text-sm"
+                  maxLength={2000}
                 />
               </div>
 
@@ -296,7 +477,8 @@ function AddProductInner() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => router.push("/dashboard/manager/overview")}
+                  disabled={loading}
+                  onClick={() => router.push("/dashboard/manager/store")}
                 >
                   Cancel
                 </Button>

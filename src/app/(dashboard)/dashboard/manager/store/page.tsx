@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { DashboardShell, managerLinks } from "@/components/dashboard/dashboard-shell";
 import { api } from "@/lib/api";
 import { catalogService } from "@/services/catalog.service";
-import type { Product, ProductApprovalStatus } from "@/types";
+import type { ApiResponse, Product, ProductApprovalStatus } from "@/types";
 import { formatPrice, getErrorMessage } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EmptyState } from "@/components/shared/empty-state";
+import { TableSkeleton } from "@/components/shared/loading";
 
 interface StoreInfo {
   _id: string;
@@ -32,6 +35,8 @@ export default function ManagerStorePage() {
   const [store, setStore] = useState<StoreInfo | null>(null);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [phone, setPhone] = useState("");
@@ -43,12 +48,27 @@ export default function ManagerStorePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const loadProducts = useCallback(async () => {
+    setProductsLoading(true);
+    setProductsError(null);
+    try {
+      const res = await catalogService.products({ limit: 100, scope: "store" }, true);
+      setProducts((res.data || []) as ProductRow[]);
+    } catch (error) {
+      const message = getErrorMessage(error, "Could not load store products.");
+      setProductsError(message);
+      toast.error(message);
+    } finally {
+      setProductsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await api.get<{ data?: StoreInfo[] | { stores?: StoreInfo[] } }>("/stores/my");
-        const list = Array.isArray(res?.data) ? res.data : (res?.data as { stores?: StoreInfo[] } | undefined)?.stores || [];
+        const res = await api.get<ApiResponse<StoreInfo[]>>("/stores/my");
+        const list = Array.isArray(res?.data) ? res.data : [];
         const first = list[0] || null;
         if (active && first) {
           setStore(first);
@@ -61,8 +81,8 @@ export default function ManagerStorePage() {
           setPostalCode(first.address?.postalCode || "");
           setCountry(first.address?.country || "Bangladesh");
         }
-      } catch {
-        // ignore
+      } catch (error) {
+        if (active) toast.error(getErrorMessage(error, "Could not load store details."));
       } finally {
         if (active) setLoading(false);
       }
@@ -71,37 +91,52 @@ export default function ManagerStorePage() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        setProductsLoading(true);
-        const res = await catalogService.products({ limit: 100, scope: "store" }, true);
-        if (active) setProducts((res.data || []) as ProductRow[]);
-      } catch (error) {
-        if (active) toast.error(getErrorMessage(error, "Could not load store products."));
-      } finally {
-        if (active) setProductsLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, []);
+    void loadProducts();
+
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadProducts();
+    };
+    const onProductsUpdated = () => void loadProducts();
+
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("freshora:products-updated", onProductsUpdated);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("freshora:products-updated", onProductsUpdated);
+    };
+  }, [loadProducts]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!store?._id) return;
     setSaving(true);
     try {
-      await api.patch(`/stores/${store._id}`, {
+      const res = await api.patch<ApiResponse<StoreInfo>>(`/stores/${store._id}`, {
         name: name.trim(),
         description: description.trim() || undefined,
         contact: { phone: phone.trim(), email: email.trim() || undefined },
         address: { line1: line1.trim(), city: city.trim(), postalCode: postalCode.trim(), country: country.trim() || "Bangladesh" },
       });
+      if (res.data) setStore(res.data);
       toast.success("Store updated!");
     } catch (error) {
       toast.error(getErrorMessage(error, "Could not update store."));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async (product: ProductRow) => {
+    if (!window.confirm(`Delete "${product.name}" from your store?`)) return;
+    setBusyId(product._id);
+    try {
+      await catalogService.deleteProduct(product._id);
+      toast.success("Product deleted.");
+      await loadProducts();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Could not delete product."));
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -158,12 +193,37 @@ export default function ManagerStorePage() {
         )}
 
         <div className="rounded-2xl border bg-white p-6">
-          <h2 className="font-semibold text-slate-900">Store Products</h2>
-          <p className="mt-1 text-sm text-slate-500">Products for {store?.name || "your store"} and their approval status.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-slate-900">Store Products</h2>
+              <p className="mt-1 text-sm text-slate-500">Products for {store?.name || "your store"} and their approval status.</p>
+            </div>
+            <Button asChild size="sm" className="bg-[#16a34a] hover:bg-[#15803d]">
+              <Link href="/dashboard/manager/add-product">Add Product</Link>
+            </Button>
+          </div>
+
           {productsLoading ? (
-            <p className="mt-4 text-sm text-slate-500">Loading products...</p>
+            <div className="mt-4"><TableSkeleton rows={5} /></div>
+          ) : productsError ? (
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+              <p>{productsError}</p>
+              <Button type="button" size="sm" variant="outline" className="mt-3" onClick={() => void loadProducts()}>
+                Try again
+              </Button>
+            </div>
           ) : products.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-500">No products found for your store.</p>
+            <div className="mt-4">
+              <EmptyState
+                title="No products yet"
+                description="Add your first product to submit it for admin approval."
+                action={
+                  <Button asChild size="sm" className="bg-[#16a34a] hover:bg-[#15803d]">
+                    <Link href="/dashboard/manager/add-product">Add a product</Link>
+                  </Button>
+                }
+              />
+            </div>
           ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="min-w-full text-sm">
@@ -174,12 +234,13 @@ export default function ManagerStorePage() {
                     <th className="py-2 pr-4 font-medium">Category</th>
                     <th className="py-2 pr-4 font-medium">Stock</th>
                     <th className="py-2 pr-4 font-medium">Approval</th>
-                    <th className="py-2 font-medium">Availability</th>
+                    <th className="py-2 pr-4 font-medium">Availability</th>
+                    <th className="py-2 font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {products.map((p) => {
-                    const approval = p.approvalStatus || "approved";
+                    const approval: ProductApprovalStatus = p.approvalStatus || "pending";
                     return (
                       <tr key={p._id} className="border-b last:border-0">
                         <td className="py-3 pr-4">
@@ -200,10 +261,27 @@ export default function ManagerStorePage() {
                             {approval}
                           </span>
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 pr-4">
                           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${p.isActive === false ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"}`}>
                             {p.isActive === false ? "Unavailable" : "Available"}
                           </span>
+                        </td>
+                        <td className="py-3">
+                          <div className="flex items-center gap-2">
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={`/dashboard/manager/add-product?edit=${p._id}`}>Edit</Link>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busyId === p._id}
+                              onClick={() => void handleDelete(p)}
+                              className="text-rose-700 hover:text-rose-800"
+                            >
+                              {busyId === p._id ? "Deleting..." : "Delete"}
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
